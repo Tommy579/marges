@@ -222,7 +222,18 @@ export function groupCoursesBySubject(courses: DbCourse[]): Map<string, CourseSu
     let folder = 'Fiches & Notes';
     if (course.tags && course.tags.length > 1) {
       const cleanTags = course.tags.filter(
-        (t) => t !== 'Université' && t !== 'Dossier importé' && t !== 'Matière' && t !== subject
+        (t) =>
+          t !== 'Université' &&
+          t !== 'Dossier importé' &&
+          t !== 'Matière' &&
+          t !== 'note' &&
+          t !== '__system__' &&
+          t !== 'Sans matière' &&
+          t !== 'Notes libres' &&
+          t !== 'Supports de cours' &&
+          !t.startsWith('icon:') &&
+          !t.startsWith('font:') &&
+          t !== subject
       );
       if (cleanTags.length > 0) folder = cleanTags[0];
     }

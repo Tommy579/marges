@@ -30,36 +30,85 @@ export interface ReminderItem {
   notes?: string;
 }
 
+function escapeIcsText(raw: string): string {
+  return String(raw ?? '')
+    .replace(/\\/g, '\\\\')
+    .replace(/\r\n|\r|\n/g, '\\n')
+    .replace(/;/g, '\\;')
+    .replace(/,/g, '\\,');
+}
+
+function decodeBasicXmlEntities(text: string): string {
+  return text
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&amp;/g, '&');
+}
+
+function extractRssItemsFallback(xmlText: string): Array<{ title: string; desc: string; dateStr: string }> {
+  const items: Array<{ title: string; desc: string; dateStr: string }> = [];
+  const blockRe = /<(?:item|entry)\b[^>]*>([\s\S]*?)<\/(?:item|entry)>/gi;
+  let m: RegExpExecArray | null;
+  while ((m = blockRe.exec(xmlText)) !== null) {
+    const block = m[1];
+    const readTag = (names: string[]) => {
+      for (const tag of names) {
+        const tm = new RegExp(`<${tag}\\b[^>]*>([\\s\\S]*?)<\\/${tag}>`, 'i').exec(block);
+        if (tm) return decodeBasicXmlEntities(tm[1]).trim();
+      }
+      return '';
+    };
+    items.push({
+      title: readTag(['title']) || 'Événement',
+      desc: readTag(['description', 'summary', 'content']),
+      dateStr: readTag(['pubDate', 'date', 'updated', 'published']),
+    });
+  }
+  return items;
+}
+
 /**
  * Convertit un flux RSS/Atom contenant des événements vers le format iCalendar standard (VCalendar).
  */
 export function convertRssToIcs(xmlText: string): string {
-  if (typeof DOMParser === 'undefined') return xmlText;
   try {
-    const parser = new DOMParser();
-    const xml = parser.parseFromString(xmlText, 'text/xml');
-    const items = Array.from(xml.querySelectorAll('item, entry'));
-    if (!items.length) return xmlText;
+    let parsedItems: Array<{ title: string; desc: string; dateStr: string }> = [];
 
-    let ics = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Marges RSS Adapter//FR\r\nCALSCALE:GREGORIAN\r\n";
-    items.forEach((item, idx) => {
-      const title = item.querySelector('title')?.textContent || 'Événement';
-      const desc = item.querySelector('description, summary, content')?.textContent || '';
-      const dateStr = item.querySelector('pubDate, date, updated, published')?.textContent;
-      const d = dateStr ? new Date(dateStr) : new Date();
+    if (typeof DOMParser !== 'undefined') {
+      const parser = new DOMParser();
+      const xml = parser.parseFromString(xmlText, 'text/xml');
+      const items = Array.from(xml.querySelectorAll('item, entry'));
+      parsedItems = items.map((item) => ({
+        title: item.querySelector('title')?.textContent || 'Événement',
+        desc: item.querySelector('description, summary, content')?.textContent || '',
+        dateStr: item.querySelector('pubDate, date, updated, published')?.textContent || '',
+      }));
+    } else {
+      parsedItems = extractRssItemsFallback(xmlText);
+    }
+
+    if (!parsedItems.length) return xmlText;
+
+    let ics = 'BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Marges RSS Adapter//FR\r\nCALSCALE:GREGORIAN\r\n';
+    parsedItems.forEach(({ title, desc, dateStr }, idx) => {
+      const parsedDate = dateStr ? new Date(dateStr) : new Date();
+      const d = Number.isNaN(parsedDate.getTime()) ? new Date() : parsedDate;
       const end = new Date(d.getTime() + 90 * 60 * 1000); // 1h30 par défaut
 
       const toIcsDate = (date: Date) => date.toISOString().replace(/[-:]/g, '').split('.')[0] + 'Z';
 
-      ics += "BEGIN:VEVENT\r\n";
+      ics += 'BEGIN:VEVENT\r\n';
       ics += `UID:rss-${idx}-${d.getTime()}@marges\r\n`;
       ics += `DTSTART:${toIcsDate(d)}\r\n`;
       ics += `DTEND:${toIcsDate(end)}\r\n`;
-      ics += `SUMMARY:${title.replace(/\r?\n/g, ' ')}\r\n`;
-      if (desc) ics += `DESCRIPTION:${desc.slice(0, 200).replace(/\r?\n/g, ' ')}\r\n`;
-      ics += "END:VEVENT\r\n";
+      ics += `SUMMARY:${escapeIcsText(title)}\r\n`;
+      if (desc) ics += `DESCRIPTION:${escapeIcsText(desc.slice(0, 200))}\r\n`;
+      ics += 'END:VEVENT\r\n';
     });
-    ics += "END:VCALENDAR\r\n";
+    ics += 'END:VCALENDAR\r\n';
     return ics;
   } catch {
     return xmlText;
@@ -69,7 +118,7 @@ export function convertRssToIcs(xmlText: string): string {
 /**
  * Extrait et normalise un contenu iCalendar (.ics) ou RSS depuis une réponse brute ou enveloppée en JSON (ex: AllOrigins /get).
  */
-function extractValidCalendarContent(rawText: string): string | null {
+export function extractValidCalendarContent(rawText: string): string | null {
   if (!rawText) return null;
   let candidate = rawText.trim();
 
@@ -91,8 +140,11 @@ function extractValidCalendarContent(rawText: string): string | null {
     } catch {}
   }
 
-  if (candidate.includes('BEGIN:VCALENDAR') || candidate.includes('BEGIN:VEVENT')) {
+  if (candidate.includes('BEGIN:VCALENDAR')) {
     return candidate;
+  }
+  if (candidate.includes('BEGIN:VEVENT')) {
+    return `BEGIN:VCALENDAR\r\nVERSION:2.0\r\n${candidate}\r\nEND:VCALENDAR\r\n`;
   }
   if (candidate.includes('<rss') || candidate.includes('<feed')) {
     return convertRssToIcs(candidate);
@@ -131,11 +183,22 @@ export async function fetchCalendarFromUrl(rawUrl: string): Promise<string> {
   if (!url) throw new Error('URL de calendrier manquante.');
 
   // Normalisation des protocoles Webcal et Feed
-  if (url.startsWith('webcal://')) {
+  if (/^webcal:\/\//i.test(url)) {
     url = 'https://' + url.slice('webcal://'.length);
-  } else if (url.startsWith('feed://')) {
+  } else if (/^feed:\/\//i.test(url)) {
     url = 'https://' + url.slice('feed://'.length);
   }
+
+  let parsedUrl: URL;
+  try {
+    parsedUrl = new URL(url);
+  } catch {
+    throw new Error('URL de calendrier invalide.');
+  }
+  if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') {
+    throw new Error('Seuls les liens http://, https://, webcal:// ou feed:// sont autorisés.');
+  }
+  url = parsedUrl.href;
 
   // 1. Si on est sur le serveur local Node (dev), tenter le proxy local en priorité (instantané et sans restriction CORS)
   if (typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
@@ -206,33 +269,59 @@ export function parseIcsEvents(
     const comp = new icalLib.Component(jcal);
     const vevents = comp.getAllSubcomponents('vevent');
 
+    const MAX_RRULE_ITERATIONS = 5000;
+    const MAX_TOTAL_EVENTS = 2000;
+
     for (const vevent of vevents) {
-      const ev = new icalLib.Event(vevent);
-      const title = (ev.summary || 'Cours').trim();
-      if (!title) continue;
+      if (events.length >= MAX_TOTAL_EVENTS) break;
+      try {
+        const ev = new icalLib.Event(vevent);
+        if (!ev.startDate) continue;
+        const title = (ev.summary || 'Cours').trim();
+        if (!title) continue;
 
-      let category: 'cm' | 'td' | 'tp' | 'other' = 'cm';
-      const t = title.toUpperCase();
-      if (t.includes('TD')) category = 'td';
-      else if (t.includes('TP')) category = 'tp';
+        let category: 'cm' | 'td' | 'tp' | 'other' = 'cm';
+        const t = title.toUpperCase();
+        if (/\bTD\b/.test(t)) category = 'td';
+        else if (/\bTP\b/.test(t)) category = 'tp';
 
-      const location = ev.location ? ev.location.trim() : undefined;
-      const description = ev.description ? ev.description.trim() : undefined;
+        const location = ev.location ? ev.location.trim() : undefined;
+        const description = ev.description ? ev.description.trim() : undefined;
 
-      if (ev.isRecurring()) {
-        const iter = ev.iterator();
-        let next;
-        while ((next = iter.next())) {
-          const evStart = next.toJSDate();
-          if (evStart > rangeEnd) break;
-          const dur = ev.duration;
-          const evEnd = new Date(evStart.getTime() + (dur ? dur.toSeconds() * 1000 : 3600 * 1000));
+        if (ev.isRecurring()) {
+          const iter = ev.iterator();
+          let next;
+          let steps = 0;
+          while ((next = iter.next()) && steps++ < MAX_RRULE_ITERATIONS && events.length < MAX_TOTAL_EVENTS) {
+            const evStart = next.toJSDate();
+            if (evStart > rangeEnd) break;
+            const dur = ev.duration;
+            const evEnd = new Date(evStart.getTime() + (dur ? dur.toSeconds() * 1000 : 3600 * 1000));
+            if (evEnd >= rangeStart && evStart <= rangeEnd) {
+              const key = `${title}|${evStart.getTime()}`;
+              if (!seen.has(key)) {
+                seen.add(key);
+                events.push({
+                  id: ev.uid ? `${ev.uid}-${evStart.getTime()}` : `ics-${Math.random()}`,
+                  title,
+                  start: evStart,
+                  end: evEnd,
+                  location,
+                  description,
+                  category,
+                });
+              }
+            }
+          }
+        } else {
+          const evStart = ev.startDate.toJSDate();
+          const evEnd = ev.endDate ? ev.endDate.toJSDate() : new Date(evStart.getTime() + 3600 * 1000);
           if (evEnd >= rangeStart && evStart <= rangeEnd) {
             const key = `${title}|${evStart.getTime()}`;
             if (!seen.has(key)) {
               seen.add(key);
               events.push({
-                id: ev.uid ? `${ev.uid}-${evStart.getTime()}` : `ics-${Math.random()}`,
+                id: ev.uid || `ics-${Math.random()}`,
                 title,
                 start: evStart,
                 end: evEnd,
@@ -243,24 +332,8 @@ export function parseIcsEvents(
             }
           }
         }
-      } else {
-        const evStart = ev.startDate.toJSDate();
-        const evEnd = ev.endDate ? ev.endDate.toJSDate() : new Date(evStart.getTime() + 3600 * 1000);
-        if (evEnd >= rangeStart && evStart <= rangeEnd) {
-          const key = `${title}|${evStart.getTime()}`;
-          if (!seen.has(key)) {
-            seen.add(key);
-            events.push({
-              id: ev.uid || `ics-${Math.random()}`,
-              title,
-              start: evStart,
-              end: evEnd,
-              location,
-              description,
-              category,
-            });
-          }
-        }
+      } catch {
+        // Ignorer un VEVENT corrompu sans interrompre les autres événements
       }
     }
   } catch (err) {

@@ -1,10 +1,63 @@
 import { saveDocumentFile } from './fileStorage';
-import { createBatchUserCourses, getCurrentUserCached } from './supabase';
+import { createBatchUserCourses, getCurrentUser, getCurrentUserCached } from './supabase';
 
 export interface ImportFolderResult {
   subjectCount: number;
   fileCount: number;
   pdfCount: number;
+}
+
+export interface GroupedImportEntry<T = File> {
+  file: T;
+  fileName: string;
+  folder: string;
+}
+
+/**
+ * Regroupe les fichiers importés par matière et sous-dossier.
+ * Les fichiers isolés (sans webkitRelativePath) sont regroupés sous `defaultSubject`
+ * plutôt que de créer une matière distincte par fichier.
+ */
+export function groupImportedFilesBySubject<T extends { name: string; webkitRelativePath?: string }>(
+  files: T[],
+  defaultSubject = 'Cours importés'
+): Map<string, GroupedImportEntry<T>[]> {
+  const grouped = new Map<string, GroupedImportEntry<T>[]>();
+  const paths = files.map((f) => (f.webkitRelativePath || '').split('/').filter(Boolean));
+  const nestedPaths = paths.filter((p) => p.length >= 2);
+  const topSegments = new Set(nestedPaths.map((p) => p[0]));
+  const secondSegments = new Set(nestedPaths.filter((p) => p.length >= 3).map((p) => p[1]));
+  const isWrappedInTopFolder =
+    topSegments.size === 1 &&
+    (nestedPaths.some((p) => p.length >= 4) || secondSegments.size > 1);
+
+  for (let idx = 0; idx < files.length; idx++) {
+    const fileObj = files[idx];
+    const parts = paths[idx];
+    let subjectName = defaultSubject;
+    let folder = 'Documents généraux';
+    let fileName = fileObj.name;
+
+    if (parts.length >= 2) {
+      fileName = parts[parts.length - 1];
+      if (isWrappedInTopFolder) {
+        subjectName = parts[1] || parts[0];
+        if (parts.length >= 4) {
+          folder = parts.slice(2, -1).join(' / ');
+        }
+      } else {
+        subjectName = parts[0];
+        if (parts.length >= 3) {
+          folder = parts.slice(1, -1).join(' / ');
+        }
+      }
+    }
+
+    if (!grouped.has(subjectName)) grouped.set(subjectName, []);
+    grouped.get(subjectName)!.push({ file: fileObj, fileName, folder });
+  }
+
+  return grouped;
 }
 
 function fileToDataUrl(file: File): Promise<string> {
@@ -31,7 +84,7 @@ export async function processFolderUpload(
 
   onProgress?.(`Analyse du dossier (${files.length} fichiers détectés)...`);
 
-  const user = getCurrentUserCached();
+  const user = getCurrentUserCached() || (await getCurrentUser().catch(() => null));
   const userId = user?.id || '';
 
   let pdfCount = 0;
@@ -39,80 +92,62 @@ export async function processFolderUpload(
     if (f.name.toLowerCase().endsWith('.pdf')) pdfCount++;
   }
 
-  // Détection de la hiérarchie relative
+  // Détection de la hiérarchie relative (avec regroupement propre des fichiers isolés)
+  const groupedBySubject = groupImportedFilesBySubject(files);
   const subjectsMap: Record<string, { subfolders: Record<string, string[]>; rootFiles: string[] }> = {};
-  const paths = files.map((f) => (f.webkitRelativePath || f.name).split('/').filter(Boolean));
-  const topSegments = new Set(paths.map((p) => p[0]));
-  const isWrappedInTopFolder = topSegments.size === 1 && paths.some((p) => p.length >= 3);
-
-  const savePromises: Promise<any>[] = [];
+  const saveTasks: Array<() => Promise<void>> = [];
   const embeddedFileCourses: Array<{ title: string; body_md: string; tags: string[] }> = [];
 
-  for (let idx = 0; idx < paths.length; idx++) {
-    const parts = paths[idx];
-    let subjectName = '';
-    let category = 'Documents généraux';
-    const fileName = parts[parts.length - 1];
-    const fileObj = files[idx];
-
-    if (isWrappedInTopFolder) {
-      subjectName = parts[1] || parts[0];
-      if (parts.length >= 4) {
-        category = parts.slice(2, -1).join(' / ');
-      }
-    } else {
-      subjectName = parts[0];
-      if (parts.length >= 3) {
-        category = parts.slice(1, -1).join(' / ');
-      }
-    }
-
-    // Sauvegarde unifiée dans IndexedDB locale et téléversement transparent vers Supabase Storage
-    if (fileObj) {
-      savePromises.push(
-        saveDocumentFile(fileObj, {
-          userId,
-          subject: subjectName,
-          folder: category,
-          fileName,
-        }).catch((e) => console.warn('[courseImport] Erreur sauvegarde document:', fileName, e))
-      );
-
-      // Pour les documents Word / Texte / Code légers (<= 1.5 Mo), embarquer aussi la DataURL dans la table courses
-      // afin d'assurer une lecture directe 100% fiable même sans bucket Storage
-      const ext = (fileName.split('.').pop() || '').toLowerCase();
-      if (
-        ['docx', 'doc', 'txt', 'md', 'c', 'h', 'cpp', 'java', 'py', 'sci', 'sce', 'm'].includes(ext) &&
-        fileObj.size <= 1.5 * 1024 * 1024
-      ) {
-        try {
-          const dataUrl = await fileToDataUrl(fileObj);
-          if (dataUrl) {
-            embeddedFileCourses.push({
-              title: fileName,
-              body_md: dataUrl,
-              tags: [subjectName, category, 'Dossier importé'],
-            });
-          }
-        } catch {}
-      }
-    }
-
+  for (const [subjectName, entries] of groupedBySubject.entries()) {
     if (!subjectsMap[subjectName]) {
       subjectsMap[subjectName] = { subfolders: {}, rootFiles: [] };
     }
 
-    if (category === 'Documents généraux' || category === 'Documents') {
-      subjectsMap[subjectName].rootFiles.push(fileName);
-    } else {
-      if (!subjectsMap[subjectName].subfolders[category]) {
-        subjectsMap[subjectName].subfolders[category] = [];
+    for (const { file: fileObj, fileName, folder: category } of entries) {
+      if (fileObj) {
+        saveTasks.push(async () => {
+          await saveDocumentFile(fileObj, {
+            userId,
+            subject: subjectName,
+            folder: category,
+            fileName,
+          }).catch((e) => console.warn('[courseImport] Erreur sauvegarde document:', fileName, e));
+        });
+
+        const ext = (fileName.split('.').pop() || '').toLowerCase();
+        if (
+          ['docx', 'doc', 'txt', 'md', 'c', 'h', 'cpp', 'java', 'py', 'sci', 'sce', 'm'].includes(ext) &&
+          fileObj.size <= 1.5 * 1024 * 1024
+        ) {
+          try {
+            const dataUrl = await fileToDataUrl(fileObj);
+            if (dataUrl) {
+              embeddedFileCourses.push({
+                title: fileName,
+                body_md: dataUrl,
+                tags: [subjectName, category, 'Dossier importé'],
+              });
+            }
+          } catch {}
+        }
       }
-      subjectsMap[subjectName].subfolders[category].push(fileName);
+
+      if (category === 'Documents généraux' || category === 'Documents') {
+        subjectsMap[subjectName].rootFiles.push(fileName);
+      } else {
+        if (!subjectsMap[subjectName].subfolders[category]) {
+          subjectsMap[subjectName].subfolders[category] = [];
+        }
+        subjectsMap[subjectName].subfolders[category].push(fileName);
+      }
     }
   }
 
-  await Promise.all(savePromises);
+  // Exécution avec concurrence bornée (5 fichiers en parallèle max)
+  const CONCURRENCY = 5;
+  for (let i = 0; i < saveTasks.length; i += CONCURRENCY) {
+    await Promise.all(saveTasks.slice(i, i + CONCURRENCY).map((task) => task()));
+  }
 
   const newCourses: Array<{ title: string; body_md: string; tags: string[] }> = [];
 

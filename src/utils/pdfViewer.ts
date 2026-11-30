@@ -36,23 +36,134 @@ export type OpenDocumentOptions = OpenPdfOptions;
 let activeBlobUrl: string | null = null;
 let currentDocContext: OpenPdfOptions | null = null;
 
+/**
+ * Valide une URL fournie au visualiseur de documents.
+ * Autorise les chemins relatifs commençant par `/` (hors `//` et `/\`),
+ * ainsi que `http://`, `https://` et `blob:`. Rejette `javascript:`, `data:`, `vbscript:`.
+ */
+export function sanitizeViewerFileUrl(rawUrl?: string | null): string | null {
+  if (!rawUrl || typeof rawUrl !== 'string') return null;
+  const trimmed = rawUrl.trim();
+  if (!trimmed || /[\u0000-\u001f\u007f]/.test(trimmed)) return null;
+  if (trimmed.startsWith('/')) {
+    if (trimmed.startsWith('//') || trimmed.startsWith('/\\')) return null;
+    return trimmed;
+  }
+  if (/^blob:/i.test(trimmed)) {
+    return trimmed;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return parsed.href;
+    }
+  } catch {}
+  return null;
+}
+
+/**
+ * Ajoute `#view=FitH` uniquement si l'URL ne possède pas déjà de fragment `#`.
+ */
+export function appendPdfFitFragment(urlStr: string): string {
+  if (!urlStr) return '';
+  return urlStr.includes('#') ? urlStr : `${urlStr}#view=FitH`;
+}
+
+/**
+ * Garantit qu'un Blob affiché dans l'iframe PDF porte le type MIME `application/pdf`
+ * afin qu'un payload HTML ou SVG ne puisse jamais s'exécuter dans l'iframe.
+ */
+export function enforceSafePdfBlob(blob: Blob): Blob {
+  if (blob.type === 'application/pdf') return blob;
+  return new Blob([blob], { type: 'application/pdf' });
+}
+
+/**
+ * Encode individuellement chaque segment d'un chemin relatif tout en préservant les `/`.
+ */
+export function encodeFilePathSegments(filePath: string): string {
+  return String(filePath || '')
+    .split('/')
+    .map((seg) => encodeURIComponent(seg))
+    .join('/');
+}
+
+/**
+ * Nettoie un conteneur HTML rendu par un parseur tiers (ex: docx-preview)
+ * en supprimant les balises actives, gestionnaires `on*` et schémas dangereux.
+ */
+export function sanitizeRenderedHtmlContainer(container: { querySelectorAll(selector: string): Iterable<any> }): void {
+  if (!container || typeof container.querySelectorAll !== 'function') return;
+
+  const dangerous = Array.from(
+    container.querySelectorAll('script, iframe, object, embed, link, meta, base, form')
+  );
+  for (const el of dangerous) {
+    el.remove?.();
+  }
+
+  const all = Array.from(container.querySelectorAll('*'));
+  for (const el of all) {
+    const attrs = Array.from(el.attributes || []) as Array<{ name: string; value: string }>;
+    for (const attr of attrs) {
+      const name = String(attr.name || '').toLowerCase();
+      const val = String(attr.value || '');
+      if (name.startsWith('on') || name === 'srcdoc') {
+        el.removeAttribute(attr.name);
+        continue;
+      }
+      if (name === 'href' || name === 'src' || name === 'xlink:href' || name === 'formaction') {
+        const normalized = val.replace(/[\u0000- ]+/g, '').toLowerCase();
+        if (
+          normalized.startsWith('javascript:') ||
+          normalized.startsWith('vbscript:') ||
+          normalized.startsWith('data:text/html') ||
+          normalized.startsWith('data:image/svg+xml') ||
+          normalized.startsWith('data:application/xhtml')
+        ) {
+          el.removeAttribute(attr.name);
+        }
+      }
+    }
+  }
+}
+
+function revokeActiveBlobUrl(): void {
+  if (activeBlobUrl && activeBlobUrl.startsWith('blob:')) {
+    try {
+      URL.revokeObjectURL(activeBlobUrl);
+    } catch {}
+  }
+  activeBlobUrl = null;
+}
+
 export function setupPdfViewerModal(): void {
   if (typeof window === 'undefined') return;
 
   const modal = document.getElementById('modal-pdf-viewer') as HTMLDialogElement | null;
+  if (!modal || modal.dataset.pdfViewerBound === '1') return;
+  modal.dataset.pdfViewerBound = '1';
+
   const btnClose = document.getElementById('btn-close-pdf-viewer');
   const dropBox = document.getElementById('pdf-drop-box');
   const fileInput = document.getElementById('input-pdf-missing') as HTMLInputElement | null;
   const btnCopyText = document.getElementById('btn-copy-doc-text');
   const btnCopyLabel = document.getElementById('btn-copy-doc-label');
 
-  btnClose?.addEventListener('click', () => {
-    if (modal) {
-      if (typeof modal.close === 'function') modal.close();
-      else modal.style.display = 'none';
-    }
+  const cleanupViewer = () => {
     const frame = document.getElementById('pdf-viewer-frame') as HTMLIFrameElement | null;
-    if (frame) frame.src = '';
+    if (frame) frame.src = 'about:blank';
+    revokeActiveBlobUrl();
+  };
+
+  modal.addEventListener('close', cleanupViewer);
+
+  btnClose?.addEventListener('click', () => {
+    if (typeof modal.close === 'function') modal.close();
+    else {
+      modal.style.display = 'none';
+      cleanupViewer();
+    }
   });
 
   btnCopyText?.addEventListener('click', () => {
@@ -123,18 +234,19 @@ async function handleAttachedDocumentFile(file: File): Promise<void> {
         (c) => c.title.trim().toLowerCase() === title.trim().toLowerCase() && c.body_md?.startsWith('data:')
       );
       if (!existing) {
-        const reader = new FileReader();
-        reader.onload = () => {
-          const dataUrl = reader.result as string;
-          if (dataUrl) {
-            createUserCourse({
-              title,
-              tags: [subject || 'Cours', folder || 'Documents'],
-              body_md: dataUrl,
-            }).catch(() => {});
-          }
-        };
-        reader.readAsDataURL(file);
+        const dataUrl = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result || ''));
+          reader.onerror = () => reject(reader.error || new Error('Erreur lecture fichier'));
+          reader.readAsDataURL(file);
+        });
+        if (dataUrl) {
+          await createUserCourse({
+            title,
+            tags: [subject || 'Cours', folder || 'Documents'],
+            body_md: dataUrl,
+          }).catch(() => {});
+        }
       }
     } catch {}
   }
@@ -242,9 +354,10 @@ export async function openDocumentViewer(options: OpenPdfOptions): Promise<void>
   let finalBlob: Blob | null = null;
   let finalUrl: string | null = null;
 
-  // 1. URL fournie directement
-  if (options.fileUrl && (options.fileUrl.startsWith('http') || options.fileUrl.startsWith('/') || options.fileUrl.startsWith('blob:'))) {
-    finalUrl = options.fileUrl;
+  // 1. URL fournie directement (validée)
+  const validatedInputUrl = sanitizeViewerFileUrl(options.fileUrl);
+  if (validatedInputUrl) {
+    finalUrl = validatedInputUrl;
   }
 
   // 2. Data URL embarquée dans le cours (ou dans un cours associé portant le même nom de fichier)
@@ -268,9 +381,12 @@ export async function openDocumentViewer(options: OpenPdfOptions): Promise<void>
 
     if (dataUrlSource) {
       try {
-        finalBlob = dataUrlToBlob(dataUrlSource);
-        activeBlobUrl = URL.createObjectURL(finalBlob);
-        finalUrl = activeBlobUrl;
+        const decodedBlob = dataUrlToBlob(dataUrlSource);
+        if (decodedBlob) {
+          finalBlob = decodedBlob;
+          activeBlobUrl = URL.createObjectURL(decodedBlob);
+          finalUrl = activeBlobUrl;
+        }
       } catch (e) {
         console.warn('[DocViewer] Erreur conversion dataUrl:', e);
       }
@@ -324,10 +440,13 @@ export async function openDocumentViewer(options: OpenPdfOptions): Promise<void>
   // 5. Si introuvable mais présent sur le serveur statique (/cours-files/...)
   if (!finalBlob && !finalUrl) {
     const basePath = (import.meta.env.BASE_URL || '/').replace(/\/$/, '');
+    const encSubj = encodeFilePathSegments(docSubject);
+    const encFold = encodeFilePathSegments(docFolder);
+    const encTitle = encodeFilePathSegments(docTitle);
     const candidateStaticUrls = [
-      `${basePath}/cours-files/${encodeURI(docSubject)}/${encodeURI(docFolder)}/${encodeURI(docTitle)}`,
-      `${basePath}/cours-files/${encodeURI(docSubject)}/${encodeURI(docTitle)}`,
-      `/cours-files/${encodeURI(docSubject)}/${encodeURI(docFolder)}/${encodeURI(docTitle)}`,
+      `${basePath}/cours-files/${encSubj}/${encFold}/${encTitle}`,
+      `${basePath}/cours-files/${encSubj}/${encTitle}`,
+      `/cours-files/${encSubj}/${encFold}/${encTitle}`,
     ];
     for (const staticUrl of Array.from(new Set(candidateStaticUrls))) {
       try {
@@ -363,7 +482,13 @@ export async function openDocumentViewer(options: OpenPdfOptions): Promise<void>
     // 1. Gestion affichage PDF
     if (isPdf && frameWrapper && frame) {
       frameWrapper.style.display = 'flex';
-      frame.src = (finalUrl || activeBlobUrl || '') + '#view=FitH';
+      if (finalBlob && finalBlob.type !== 'application/pdf') {
+        revokeActiveBlobUrl();
+        finalBlob = enforceSafePdfBlob(finalBlob);
+        activeBlobUrl = URL.createObjectURL(finalBlob);
+        finalUrl = activeBlobUrl;
+      }
+      frame.src = appendPdfFitFragment(finalUrl || activeBlobUrl || '');
     }
     // 2. Gestion affichage Word DOCX
     else if (isDocx && docxWrapper && docxContainer) {
@@ -389,6 +514,7 @@ export async function openDocumentViewer(options: OpenPdfOptions): Promise<void>
             renderHeaders: true,
             renderFooters: true,
           });
+          sanitizeRenderedHtmlContainer(docxContainer);
         } else {
           throw new Error('Données du document Word inaccessibles.');
         }
@@ -451,11 +577,11 @@ export async function openDocumentViewer(options: OpenPdfOptions): Promise<void>
       }
       btnNewTab.onclick = () => {
         if (isPdf && finalUrl) {
-          window.open(finalUrl, '_blank');
+          window.open(finalUrl, '_blank', 'noopener,noreferrer');
         } else {
           if (!document.fullscreenElement) {
             modal.requestFullscreen().catch(() => {
-              if (finalUrl) window.open(finalUrl, '_blank');
+              if (finalUrl) window.open(finalUrl, '_blank', 'noopener,noreferrer');
             });
           } else {
             document.exitFullscreen().catch(() => {});

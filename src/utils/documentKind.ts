@@ -42,7 +42,8 @@ function normalizeExt(raw?: string): string {
 
 function extFromPath(path?: string): string {
   if (!path) return '';
-  const match = path.match(/\.([a-zA-Z0-9]{1,5})$/);
+  const cleanPath = path.replace(/[?#].*$/, '').trim();
+  const match = cleanPath.match(/\.([a-zA-Z0-9]{1,5})$/);
   return match ? normalizeExt(match[1]) : '';
 }
 

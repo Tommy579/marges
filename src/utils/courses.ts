@@ -35,13 +35,22 @@ export interface CourseSubject {
   };
 }
 
-const LOCAL_COURS_DIR = '/home/tom/Documents/Cours';
+const ENV_COURS_DIR = typeof process !== 'undefined' ? process.env.COURS_DIR : undefined;
 const BUNDLED_COURS_DIR = path.resolve('public/cours-files');
 
 export const COURS_ROOT =
-  fs.existsSync(LOCAL_COURS_DIR) && fs.readdirSync(LOCAL_COURS_DIR).filter((i) => !i.startsWith('.')).length > 0
-    ? LOCAL_COURS_DIR
+  ENV_COURS_DIR &&
+  fs.existsSync(ENV_COURS_DIR) &&
+  fs.readdirSync(ENV_COURS_DIR).filter((i) => !i.startsWith('.')).length > 0
+    ? ENV_COURS_DIR
     : BUNDLED_COURS_DIR;
+
+function encodePathSegments(relPath: string): string {
+  return relPath
+    .split('/')
+    .map((seg) => encodeURIComponent(seg))
+    .join('/');
+}
 
 function getFileType(ext: string): CourseFileType {
   const e = ext.toLowerCase();
@@ -65,16 +74,18 @@ function scanFolder(dirPath: string, relativeBase: string = ''): CourseFolder {
     const relPath = relativeBase ? `${relativeBase}/${item}` : item;
     
     try {
-      const stat = fs.statSync(fullPath);
+      const stat = fs.lstatSync(fullPath);
+      if (stat.isSymbolicLink()) continue;
       if (stat.isDirectory()) {
         subfolders.push(scanFolder(fullPath, relPath));
       } else if (stat.isFile()) {
         const ext = path.extname(item);
+        const encodedRel = encodePathSegments(relPath);
         files.push({
           name: item,
           path: relPath,
-          url: url(`/cours-files/${encodeURI(relPath)}`),
-          viewerUrl: url(`/cours/viewer/${encodeURI(relPath)}`),
+          url: url(`/cours-files/${encodedRel}`),
+          viewerUrl: url(`/cours/viewer/${encodedRel}`),
           size: stat.size,
           ext,
           type: getFileType(ext),
@@ -114,17 +125,19 @@ function countFolderStats(folder: CourseFolder): { totalFiles: number; pdfCount:
   return { totalFiles, pdfCount, docCount, codeCount };
 }
 
-export function getCourses(): CourseSubject[] {
-  if (!fs.existsSync(COURS_ROOT)) return [];
+export function scanSubjectsInDir(rootDir: string): CourseSubject[] {
+  if (!fs.existsSync(rootDir)) return [];
 
-  const items = fs.readdirSync(COURS_ROOT);
+  const items = fs.readdirSync(rootDir);
   const subjects: CourseSubject[] = [];
 
   for (const item of items) {
     if (item.startsWith('.')) continue;
-    const fullPath = path.join(COURS_ROOT, item);
+    const fullPath = path.join(rootDir, item);
     try {
-      if (fs.statSync(fullPath).isDirectory()) {
+      const stat = fs.lstatSync(fullPath);
+      if (stat.isSymbolicLink()) continue;
+      if (stat.isDirectory()) {
         const folder = scanFolder(fullPath, item);
         const stats = countFolderStats(folder);
         const slugId = item
@@ -148,6 +161,10 @@ export function getCourses(): CourseSubject[] {
 
   subjects.sort((a, b) => a.name.localeCompare(b.name));
   return subjects;
+}
+
+export function getCourses(): CourseSubject[] {
+  return scanSubjectsInDir(COURS_ROOT);
 }
 
 export function formatFileSize(bytes: number): string {

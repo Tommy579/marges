@@ -14,6 +14,7 @@ import {
   type DbReminder,
 } from './supabase';
 import { toastAlert } from './toast';
+import { sanitizeSameOriginPath } from './url';
 
 export const DEFAULT_REMINDERS_CONFIG: ReminderScheduleConfig = {
   enabled: true,
@@ -54,6 +55,36 @@ export function formatContentLabel(config: ReminderScheduleConfig): string {
   if (config.contentType === 'philo') return 'Textes de philosophie uniquement';
   if (config.contentType === 'cours') return 'Supports de cours uniquement';
   return 'Aléatoire (Textes philo & Cours)';
+}
+
+/**
+ * Convertit un horaire "HH:MM" (ou "H:MM" / "HH:MM:SS") en minutes depuis minuit.
+ * Retourne null si l'horaire est invalide.
+ */
+export function parseTimeToMinutes(hhmm: string): number | null {
+  if (typeof hhmm !== 'string') return null;
+  const match = /^(\d{1,2}):(\d{2})(?::\d{2})?$/.exec(hhmm.trim());
+  if (!match) return null;
+  const hours = Number.parseInt(match[1], 10);
+  const minutes = Number.parseInt(match[2], 10);
+  if (hours < 0 || hours > 23 || minutes < 0 || minutes > 59) return null;
+  return hours * 60 + minutes;
+}
+
+/**
+ * Indique si un créneau horaire "HH:MM" est dû à `currentMinutes` (0..1439)
+ * dans une fenêtre de rattrapage `windowMinutes` (gère le passage de minuit).
+ */
+export function isReminderSlotDue(
+  slotTimeHHMM: string,
+  currentMinutes: number,
+  windowMinutes = 120
+): boolean {
+  const slotMin = parseTimeToMinutes(slotTimeHHMM);
+  if (slotMin === null) return false;
+  if (!Number.isFinite(currentMinutes) || currentMinutes < 0 || currentMinutes >= 1440) return false;
+  const diff = (currentMinutes - slotMin + 1440) % 1440;
+  return diff >= 0 && diff <= windowMinutes;
 }
 
 /**
@@ -263,9 +294,10 @@ export interface SendNotificationPayload {
  */
 export async function sendCrossPlatformNotification(payload: SendNotificationPayload): Promise<void> {
   const base = getBasePath();
-  const normalizedUrl = payload.url.startsWith('/') && !payload.url.startsWith(base + '/')
-    ? `${base}${payload.url}`
-    : payload.url;
+  const safePath = sanitizeSameOriginPath(payload.url, `${base}/`);
+  const normalizedUrl = safePath.startsWith('/') && base && !safePath.startsWith(base + '/') && safePath !== base
+    ? `${base}${safePath}`
+    : safePath;
 
   const entry: NotificationLogItem = {
     id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
@@ -405,10 +437,11 @@ export async function saveUnifiedReminderConfig(config: ReminderScheduleConfig):
   // Marquer les créneaux déjà passés aujourd'hui pour éviter un déclenchement rétroactif immédiat lors d'un changement de réglage
   const now = new Date();
   const todayKey = getLocalDateKey(now);
-  const currentHHMM = formatDeterministicHHMM(now);
+  const currentMin = now.getHours() * 60 + now.getMinutes();
   for (const t of config.times || []) {
-    if (t < currentHHMM) {
-      markSlotFiredForDay(todayKey, `auto:${t}`);
+    const slotMin = parseTimeToMinutes(t);
+    if (slotMin !== null && slotMin < currentMin) {
+      markSlotFiredForDay(todayKey, `auto:${t.slice(0, 5)}`);
     }
   }
 
@@ -418,15 +451,18 @@ export async function saveUnifiedReminderConfig(config: ReminderScheduleConfig):
 
     const existing = await fetchUserReminders();
     const autoExisting = existing.filter((r) => r.label?.startsWith('[Auto]'));
-    for (const r of autoExisting) {
-      if (r.id) await deleteUserReminder(r.id);
-    }
 
-    if (!config.enabled) return;
+    if (!config.enabled) {
+      for (const r of autoExisting) {
+        if (r.id) await deleteUserReminder(r.id);
+      }
+      return;
+    }
 
     const kind = config.contentType === 'philo' ? 'texte' : (config.contentType === 'cours' ? 'cours' : 'libre');
     const daysOfWeek = config.frequency === 'weekly' ? [config.weekday || 1] : [1, 2, 3, 4, 5, 6, 7];
 
+    // Créer d'abord les nouveaux créneaux, puis supprimer les anciens pour éviter une perte en cas d'erreur réseau
     if (config.frequency === 'twice_daily') {
       const t1 = config.times[0] || '09:00';
       const t2 = config.times[1] || '18:30';
@@ -453,6 +489,10 @@ export async function saveUnifiedReminderConfig(config: ReminderScheduleConfig):
         days_of_week: daysOfWeek,
         enabled: true,
       });
+    }
+
+    for (const r of autoExisting) {
+      if (r.id) await deleteUserReminder(r.id);
     }
   } catch (err) {
     console.warn('[RemindersSync] Erreur sauvegarde Supabase:', err);
@@ -527,6 +567,11 @@ let watcherInitialized = false;
 let cachedManualReminders: DbReminder[] = [];
 let lastManualFetchAt = 0;
 
+export function resetRemindersRuntimeState(): void {
+  cachedManualReminders = [];
+  lastManualFetchAt = 0;
+}
+
 async function refreshManualRemindersCache(): Promise<void> {
   const nowMs = Date.now();
   if (nowMs - lastManualFetchAt < 60_000) return;
@@ -536,6 +581,8 @@ async function refreshManualRemindersCache(): Promise<void> {
     if (session && session.user) {
       const all = await fetchUserReminders();
       cachedManualReminders = all.filter((r) => r.enabled && !r.label?.startsWith('[Auto]'));
+    } else {
+      cachedManualReminders = [];
     }
   } catch {}
 }
@@ -556,12 +603,7 @@ export async function checkDueRemindersNow(): Promise<void> {
 
   function isSlotDue(slotTimeHHMM: string, slotId: string): boolean {
     if (firedSlots[slotId]) return false;
-    const parts = slotTimeHHMM.split(':');
-    if (parts.length < 2) return false;
-    const slotMin = parseInt(parts[0], 10) * 60 + parseInt(parts[1], 10);
-    if (Number.isNaN(slotMin)) return false;
-    // Déclenche à l'heure exacte ou rattrape jusqu'à 120 minutes après si l'appareil était en veille
-    return currentMinutes >= slotMin && currentMinutes - slotMin <= 120;
+    return isReminderSlotDue(slotTimeHHMM, currentMinutes, 120);
   }
 
   // 1. Programme récurrent unifié
@@ -612,9 +654,13 @@ export async function checkDueRemindersNow(): Promise<void> {
     if (isSlotDue(slotTime, slotId)) {
       markSlotFiredForDay(todayKey, slotId);
       const isCours = rem.kind === 'cours';
-      const targetUrl = rem.target_slug
-        ? (rem.target_slug.startsWith('http') ? rem.target_slug : `${base}/${rem.target_slug.replace(/^\/+/, '')}`)
-        : (isCours ? `${base}/cours/` : `${base}/textes/`);
+      const fallbackUrl = isCours ? `${base}/cours/` : `${base}/textes/`;
+      const rawTarget = rem.target_slug
+        ? rem.target_slug.startsWith('/')
+          ? rem.target_slug
+          : `${base}/${rem.target_slug.replace(/^\/+/, '')}`
+        : fallbackUrl;
+      const targetUrl = sanitizeSameOriginPath(rawTarget, fallbackUrl);
       await sendCrossPlatformNotification({
         title: rem.label || (isCours ? 'Rappel de cours' : 'Rappel de lecture'),
         body: `Rappel programmé à ${slotTime}`,

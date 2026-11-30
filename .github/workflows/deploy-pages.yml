@@ -27,10 +27,10 @@ on:
         required: false
         default: ""
 
-# Évite les déploiements concurrents simultanés
+# Évite les déploiements concurrents simultanés sans interrompre un commit/déploiement en cours
 concurrency:
   group: 'pages'
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 # Permissions requises pour écrire le nouveau fichier, le pousser et déployer sur GitHub Pages
 permissions:
@@ -95,6 +95,11 @@ jobs:
             echo "⚠️ Clé API Gemini absente, génération d'histoire ignorée."
           fi
 
+      - name: ✅ Vérification TypeScript/Astro et tests automatisés
+        run: |
+          npm run check
+          npm test
+
       # -------------------------------------------------------------
       # ÉTAPE : Build AVANT tout commit
       # Un article dont le frontmatter ne respecte pas le schéma de
@@ -113,16 +118,18 @@ jobs:
       # -------------------------------------------------------------
       - name: 📝 Commit et Push du texte généré
         if: ${{ (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.generate_article == true)) }}
+        env:
+          TARGET_BRANCH: ${{ github.ref_name }}
         run: |
           git config --global user.name 'github-actions[bot]'
           git config --global user.email 'github-actions[bot]@users.noreply.github.com'
-          
+
           git status
           if [ -n "$(git status --porcelain src/content/textes/)" ]; then
             git add src/content/textes/
             git commit -m "chore(auto): texte philosophique et histoire quotidienne (Gemini) [skip ci]"
-            # On pousse sur la branche courante
-            git push origin HEAD:${{ github.ref_name }}
+            # On pousse sur la branche courante sans interpolation shell directe
+            git push origin "HEAD:${TARGET_BRANCH}"
             echo "✓ Nouveaux textes commités et poussés avec succès."
           else
             echo "Aucun nouveau fichier texte à commiter."
@@ -138,7 +145,7 @@ jobs:
         run: |
           if [ -n "$SUPABASE_URL" ] && [ -n "$SUPABASE_PUBLISHABLE_KEY" ]; then
             echo "Ping de Supabase pour maintenir le projet gratuit actif..."
-            curl -fsS "${SUPABASE_URL}/rest/v1/ping?select=id&limit=1" \
+            curl -fsS --max-time 15 "${SUPABASE_URL}/rest/v1/ping?select=id&limit=1" \
               -H "apikey: ${SUPABASE_PUBLISHABLE_KEY}" \
               -H "Authorization: Bearer ${SUPABASE_PUBLISHABLE_KEY}" \
               && echo "✓ Supabase ping réussi" || echo "⚠️ Ping Supabase échoué (non bloquant)"

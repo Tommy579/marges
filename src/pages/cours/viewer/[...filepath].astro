@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { COURS_ROOT, getCourses, type CourseFile, type CourseFolder } from '../../../utils/courses';
 import { renderNotionMarkdown } from '../../../utils/notes';
+import { encodeFilePathSegments } from '../../../utils/pdfViewer';
 import { url } from '../../../utils/url';
 import '../../../styles/global.css';
 
@@ -34,10 +35,13 @@ export async function getStaticPaths() {
 }
 
 const { file } = Astro.props;
-const fullPath = path.join(COURS_ROOT, file.path);
+const resolvedRoot = path.resolve(COURS_ROOT);
+const fullPath = path.resolve(resolvedRoot, file.path);
+const isContained = fullPath === resolvedRoot || fullPath.startsWith(resolvedRoot + path.sep);
+const encodedFileUrl = url(`/cours-files/${encodeFilePathSegments(file.path)}`);
 let content = '';
 
-if (file.type === 'code' || file.type === 'text') {
+if (isContained && (file.type === 'code' || file.type === 'text')) {
   try {
     content = fs.readFileSync(fullPath, 'utf-8');
   } catch {
@@ -67,6 +71,7 @@ if (file.type === 'code' || file.type === 'text') {
             var meta = document.querySelector('meta[name="color-scheme"]');
             if (meta) meta.setAttribute('content', t);
           }
+          var ALLOWED_AMBIANCES = ['rose', 'vert', 'bleu', 'lavande', 'peche', 'citron', 'menthe'];
           var hasToken = false;
           for (var i = 0; i < localStorage.length; i++) {
             var k = localStorage.key(i);
@@ -77,7 +82,7 @@ if (file.type === 'code' || file.type === 'text') {
                 var parsed = JSON.parse(raw);
                 var u = (parsed && parsed.user) || (parsed && parsed.currentSession && parsed.currentSession.user);
                 var c = u && u.user_metadata && u.user_metadata.ambiance_color;
-                if (c && typeof c === 'string' && c !== 'default') {
+                if (c && typeof c === 'string' && ALLOWED_AMBIANCES.indexOf(c) !== -1) {
                   document.documentElement.dataset.ambiance = c;
                   break;
                 }
@@ -303,7 +308,7 @@ if (file.type === 'code' || file.type === 'text') {
         <span class="header-meta">({file.path})</span>
       </div>
       <div class="header-actions">
-        <a href={url(`/cours-files/${encodeURI(file.path)}`)} download={file.name} class="btn-header btn-header--primary">
+        <a href={encodedFileUrl} download={file.name} class="btn-header btn-header--primary">
           Télécharger
         </a>
         <a href={url('/cours/')} class="btn-header">
@@ -313,10 +318,10 @@ if (file.type === 'code' || file.type === 'text') {
     </header>
 
     {file.type === 'pdf' ? (
-      <iframe src={url(`/cours-files/${encodeURI(file.path)}`)} title={file.name}></iframe>
+      <iframe src={encodedFileUrl} title={file.name}></iframe>
     ) : (file.ext.toLowerCase() === '.docx' || file.ext.toLowerCase() === '.doc') ? (
       <main class="docx-main">
-        <div id="docx-container" class="docx-viewer-container" data-url={url(`/cours-files/${encodeURI(file.path)}`)}>
+        <div id="docx-container" class="docx-viewer-container" data-url={encodedFileUrl}>
           <p class="meta" style="text-align: center; padding: 2rem;">Chargement du document Word...</p>
         </div>
       </main>
@@ -334,7 +339,7 @@ if (file.type === 'code' || file.type === 'text') {
             Ce format de fichier ({file.ext.toUpperCase() || 'Document'}) ne peut pas être affiché directement dans le navigateur. Vous pouvez l'ouvrir avec l'application appropriée sur votre machine.
           </p>
           <div class="actions-group">
-            <a href={url(`/cours-files/${encodeURI(file.path)}`)} download={file.name} class="btn-download">
+            <a href={encodedFileUrl} download={file.name} class="btn-download">
               Télécharger le fichier
             </a>
             <a href={url('/cours/')} class="btn-back-link">Retour à la liste des cours</a>
@@ -348,6 +353,7 @@ if (file.type === 'code' || file.type === 'text') {
       import { getCurrentSession } from '../../../utils/supabase';
       import { startGlobalReminderWatcher } from '../../../utils/reminders';
       import { installThemeStorageSync } from '../../../utils/theme';
+      import { sanitizeRenderedHtmlContainer } from '../../../utils/pdfViewer';
       import { url } from '../../../utils/url';
       import { esc } from '../../../utils/escape';
 
@@ -373,9 +379,10 @@ if (file.type === 'code' || file.type === 'text') {
             if (!r.ok) throw new Error('Document introuvable');
             return r.arrayBuffer();
           })
-          .then((buf) => {
+          .then(async (buf) => {
             container.innerHTML = '';
-            return renderAsync(buf, container, undefined, { inWrapper: false });
+            await renderAsync(buf, container, undefined, { inWrapper: false });
+            sanitizeRenderedHtmlContainer(container);
           })
           .catch(() => {
             container.innerHTML = `

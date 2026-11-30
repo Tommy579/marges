@@ -55,19 +55,64 @@ export function getSupabaseCredentials(): { url: string; anonKey: string; isConf
   return { url, anonKey, isConfigured };
 }
 
-export function saveSupabaseCredentials(url: string, anonKey: string): void {
-  if (typeof window === 'undefined') return;
-  localStorage.setItem(STORAGE_KEY_URL, url.trim().replace(/\/+$/, ''));
-  localStorage.setItem(STORAGE_KEY_ANON, anonKey.trim());
-  // Réinitialiser l'instance client
+function validateSupabaseUrl(rawUrl: string): string {
+  const trimmed = String(rawUrl || '').trim().replace(/\/+$/, '');
+  if (!trimmed) {
+    throw new Error('URL Supabase manquante.');
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new Error('URL Supabase invalide.');
+  }
+  const isLocalHttp =
+    parsed.protocol === 'http:' &&
+    (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1');
+  if (parsed.protocol !== 'https:' && !isLocalHttp) {
+    throw new Error("L'URL Supabase doit utiliser le protocole HTTPS.");
+  }
+  if (parsed.username || parsed.password) {
+    throw new Error("L'URL Supabase ne doit pas contenir d'identifiants intégrés.");
+  }
+  return trimmed;
+}
+
+export function isValidSupabaseUrl(rawUrl: string): boolean {
+  try {
+    validateSupabaseUrl(rawUrl);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function disposeSupabaseInstance(): void {
+  if (!supabaseInstance) return;
+  try {
+    supabaseInstance.auth.stopAutoRefresh();
+  } catch {}
   supabaseInstance = null;
+  supabaseInstanceUrl = '';
+}
+
+export function saveSupabaseCredentials(url: string, anonKey: string): void {
+  const validUrl = validateSupabaseUrl(url);
+  const cleanKey = String(anonKey || '').trim();
+  if (!cleanKey || cleanKey.length < 15) {
+    throw new Error('Clé publique (anon/publishable) Supabase invalide.');
+  }
+  if (typeof window === 'undefined') return;
+  localStorage.setItem(STORAGE_KEY_URL, validUrl);
+  localStorage.setItem(STORAGE_KEY_ANON, cleanKey);
+  disposeSupabaseInstance();
 }
 
 export function resetSupabaseCredentialsToDefault(): void {
   if (typeof window === 'undefined') return;
   localStorage.removeItem(STORAGE_KEY_URL);
   localStorage.removeItem(STORAGE_KEY_ANON);
-  supabaseInstance = null;
+  disposeSupabaseInstance();
 }
 
 /**
@@ -91,28 +136,31 @@ export function formatSupabaseError(err: any): string {
 }
 
 let supabaseInstance: SupabaseClient | null = null;
+let supabaseInstanceUrl = '';
 
 export function getSupabase(): SupabaseClient {
   const { url, anonKey } = getSupabaseCredentials();
+  const normalizedUrl = url.replace(/\/+$/, '');
 
-  // Si l'instance existe déjà mais ciblait une mauvaise URL factice, on la recrée
+  // Si l'instance existe déjà mais ciblait une autre URL ou une URL factice, on la recrée
   if (supabaseInstance) {
     // @ts-ignore
-    const cur: string = supabaseInstance.supabaseUrl || '';
-    if (cur.includes('xxxx.supabase.co') || (url && !cur.startsWith(url))) {
-      supabaseInstance = null;
+    const cur: string = String(supabaseInstance.supabaseUrl || supabaseInstanceUrl || '').replace(/\/+$/, '');
+    if (cur.includes('xxxx.supabase.co') || (normalizedUrl && cur !== normalizedUrl)) {
+      disposeSupabaseInstance();
     }
   }
 
   if (supabaseInstance) return supabaseInstance;
 
-  supabaseInstance = createClient(url, anonKey, {
+  supabaseInstance = createClient(normalizedUrl, anonKey, {
     auth: {
       persistSession: true,
       autoRefreshToken: true,
       detectSessionInUrl: true,
     },
   });
+  supabaseInstanceUrl = normalizedUrl;
 
   return supabaseInstance;
 }
@@ -142,6 +190,10 @@ export function clearLocalUserData(): void {
     'marges_deleted_courses_tombstones',
     'marges_pending_course_sync',
     'marges_notes_collapsed',
+    'marges_gemini_api_key',
+    'marges_groq_api_key',
+    'marges_ai_provider',
+    'marges_fired_reminder_slots_v1',
   ];
   keysToRemove.forEach((k) => {
     try {
@@ -194,22 +246,46 @@ export async function loginWithPassword(email: string, password: string): Promis
 }
 
 export async function logoutUser(): Promise<void> {
-  clearLocalUserData();
-  applyAmbianceToDOM('default');
+  // 1. Révoquer la session côté serveur tant que le jeton est encore présent en stockage local
   try {
     const sb = getSupabase();
     await sb.auth.signOut();
   } catch (err) {
-    console.warn('[Supabase Logout] signOut réseau ignoré (session locale déjà vidée):', err);
+    console.warn('[Supabase Logout] signOut réseau ignoré:', err);
   }
+  // 2. Effacer toutes les données locales, clés IA, IndexedDB et état mémoire
+  clearLocalUserData();
+  try {
+    const { clearLocalDocumentDatabase } = await import('./fileStorage');
+    await clearLocalDocumentDatabase();
+  } catch {}
+  try {
+    const { resetRemindersRuntimeState } = await import('./reminders');
+    resetRemindersRuntimeState();
+  } catch {}
+  applyAmbianceToDOM('default');
   supabaseInstance = null;
+  supabaseInstanceUrl = '';
+}
+
+function isExplicitAuthRejection(error: any): boolean {
+  if (!error) return false;
+  const status = Number(error.status ?? error.statusCode ?? 0);
+  if (status === 401 || status === 403) return true;
+  const msg = String(error.message || '');
+  return /invalid jwt|jwt expired|session.*missing|revoked|unauthorized|user from sub claim/i.test(msg);
 }
 
 export async function getCurrentUser(): Promise<User | null> {
   const sb = getSupabase();
+  let explicitRejection = false;
+
   try {
     const { data: { user }, error } = await sb.auth.getUser();
     if (user && !error) return user;
+    if (error && isExplicitAuthRejection(error)) {
+      explicitRejection = true;
+    }
   } catch (err) {
     console.warn('[Supabase Auth] getUser réseau:', err);
   }
@@ -218,14 +294,27 @@ export async function getCurrentUser(): Promise<User | null> {
   try {
     const { data: { session }, error: refreshErr } = await sb.auth.refreshSession();
     if (session?.user && !refreshErr) return session.user;
+    if (refreshErr && isExplicitAuthRejection(refreshErr)) {
+      explicitRejection = true;
+    }
   } catch (err) {
     console.warn('[Supabase Auth] refreshSession:', err);
   }
 
-  // Repli transparent sur la session active persistée localement
+  // Si le serveur a explicitement rejeté le JWT (401/403), ne jamais faire confiance à la session locale
+  if (explicitRejection) {
+    return null;
+  }
+
+  // Repli hors-ligne uniquement en cas d'indisponibilité réseau
   try {
     const { data: { session } } = await sb.auth.getSession();
-    if (session?.user) return session.user;
+    if (session?.user) {
+      const exp = Number(session.expires_at || 0);
+      if (!exp || exp * 1000 > Date.now()) {
+        return session.user;
+      }
+    }
   } catch {}
 
   return null;
@@ -245,8 +334,16 @@ export async function updatePassword(newPassword: string): Promise<void> {
 
 export async function updateUserProfile(metadata: { full_name?: string }): Promise<void> {
   const sb = getSupabase();
-  const { error } = await sb.auth.updateUser({ data: metadata });
+  const { data, error } = await sb.auth.updateUser({ data: metadata });
   if (error) throw error;
+
+  const userId = data?.user?.id || getCurrentUserCached()?.id;
+  if (userId && metadata.full_name !== undefined) {
+    const { error: profileErr } = await sb
+      .from('profiles')
+      .upsert({ id: userId, display_name: metadata.full_name }, { onConflict: 'id' });
+    if (profileErr) throw profileErr;
+  }
 }
 
 // -------------------------------------------------------------
@@ -321,20 +418,32 @@ export function saveLocalUserCourses(userId: string, courses: DbCourse[]): void 
   }
 }
 
+function getActiveSupabaseProjectRef(): string | null {
+  try {
+    const { url } = getSupabaseCredentials();
+    const host = new URL(url).hostname;
+    const firstLabel = host.split('.')[0];
+    return firstLabel || null;
+  } catch {
+    return null;
+  }
+}
+
 export function getCurrentUserCached(): User | null {
   if (typeof window === 'undefined') return null;
   try {
-    for (let i = 0; i < localStorage.length; i++) {
-      const k = localStorage.key(i);
-      if (k && (k.startsWith('sb-') && k.endsWith('-auth-token'))) {
-        const raw = localStorage.getItem(k);
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          if (parsed?.user?.id) return parsed.user;
-          if (parsed?.currentSession?.user?.id) return parsed.currentSession.user;
-        }
-      }
+    const activeRef = getActiveSupabaseProjectRef();
+    const expectedKey = activeRef ? `sb-${activeRef}-auth-token` : null;
+    const raw = expectedKey ? localStorage.getItem(expectedKey) : null;
+    if (!raw) return null;
+
+    const parsed = JSON.parse(raw);
+    const session = parsed?.currentSession || parsed;
+    const expiresAt = Number(session?.expires_at || 0);
+    if (expiresAt > 0 && expiresAt * 1000 <= Date.now()) {
+      return null;
     }
+    if (session?.user?.id) return session.user;
   } catch {}
   return null;
 }
@@ -505,21 +614,28 @@ export async function fetchUserCourses(): Promise<DbCourse[]> {
 
     const tombstones = getDeletedCourseTombstones(activeId);
 
+    const isCourseTombstoned = (c: DbCourse): boolean => {
+      const idKey = (c.id || '').toLowerCase().trim();
+      if (idKey && tombstones.has(idKey)) return true;
+      // N'utiliser la correspondance par titre que pour les lignes sans UUID valide
+      if (!c.id || !isValidUuid(c.id)) {
+        return tombstones.has((c.title || '').toLowerCase().trim());
+      }
+      return false;
+    };
+
     const remoteFiltered = (data || []).filter(
       (c) =>
         c.title !== TIMETABLE_SYNC_TITLE &&
         (!c.tags || !c.tags.includes(SYSTEM_TAG)) &&
-        !tombstones.has((c.id || '').toLowerCase().trim()) &&
-        !tombstones.has(c.title.toLowerCase().trim())
+        !isCourseTombstoned(c)
     );
 
-    // Supprimer silencieusement sur Supabase les éléments qui étaient dans les tombstones
+    // Supprimer silencieusement sur Supabase uniquement les éléments ciblés par leur UUID tombstoné
     (data || []).forEach((c) => {
-      const isDead =
-        tombstones.has((c.id || '').toLowerCase().trim()) ||
-        tombstones.has(c.title.toLowerCase().trim());
-      if (isDead && c.id && isValidUuid(c.id)) {
-        Promise.resolve(sb.from('courses').delete().eq('id', c.id)).catch(() => {});
+      const idKey = (c.id || '').toLowerCase().trim();
+      if (idKey && isValidUuid(c.id) && tombstones.has(idKey)) {
+        Promise.resolve(sb.from('courses').delete().eq('id', c.id).eq('user_id', activeId)).catch(() => {});
       }
     });
 
@@ -527,15 +643,11 @@ export async function fetchUserCourses(): Promise<DbCourse[]> {
     const remoteIds = new Set(remoteFiltered.map((r) => r.id).filter(Boolean) as string[]);
     const pendingIds = getPendingCourseIds(activeId);
 
-    // Un cours local absent du distant est une création en attente dans deux cas :
-    // il n'a pas encore d'identifiant valide, ou il est marqué « à synchroniser »
-    // (l'insertion distante précédente a échoué). Dans les deux cas on le renvoie
-    // au lieu de le faire disparaître de l'écran.
     const pendingLocal = localCourses.filter((l) => {
       if (l.user_id && l.user_id !== activeId) return false;
       const title = (l.title || '').toLowerCase().trim();
       if (!title) return false;
-      if (tombstones.has((l.id || '').toLowerCase().trim()) || tombstones.has(title)) return false;
+      if (isCourseTombstoned(l)) return false;
       if (l.id && remoteIds.has(l.id)) return false;
       return !l.id || !isValidUuid(l.id) || pendingIds.has(l.id);
     });
@@ -557,9 +669,10 @@ export async function fetchUserCourses(): Promise<DbCourse[]> {
     return [];
   };
 
-  // Timeout généreux (8s) pour réseaux mobiles lents
+  // Timeout généreux (8s) pour réseaux mobiles lents (nettoyé dès la résolution)
+  let timerId: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<DbCourse[]>((_, reject) => {
-    setTimeout(() => reject(new Error('Supabase network timeout')), 8000);
+    timerId = setTimeout(() => reject(new Error('Supabase network timeout')), 8000);
   });
 
   try {
@@ -567,6 +680,8 @@ export async function fetchUserCourses(): Promise<DbCourse[]> {
   } catch (err) {
     console.warn('[Supabase Courses] Requête réseau expirée ou indisponible, utilisation du cache immédiat:', err);
     return localCourses;
+  } finally {
+    if (timerId !== undefined) clearTimeout(timerId);
   }
 }
 
@@ -752,13 +867,13 @@ export async function createBatchUserCourses(courses: Array<Omit<DbCourse, 'id' 
   });
 
   coursesWithUser.forEach((c) => {
-    clearCourseTombstone(c.title);
-    if (c.id) clearCourseTombstone(c.id);
+    clearCourseTombstone(c.title, user.id);
+    if (c.id) clearCourseTombstone(c.id, user.id);
   });
 
   // Tant que l'insertion distante n'a pas réussi, ces lignes ne doivent jamais être
   // effacées par la synchronisation au prochain chargement.
-  markCoursesPendingSync(coursesWithUser.map((c) => c.id));
+  markCoursesPendingSync(coursesWithUser.map((c) => c.id), user.id);
 
   // Sauvegarde optimiste immédiate dans le stockage local du compte
   const currentLocal = getLocalUserCourses(user.id);
@@ -799,14 +914,14 @@ export async function createBatchUserCourses(courses: Array<Omit<DbCourse, 'id' 
       const fallbackRows = rowsToInsert.map(({ id, ...rest }) => rest);
       const retry = await sb.from('courses').insert(fallbackRows).select();
       if (retry.data && retry.data.length > 0) {
-        clearCoursesPendingSync(coursesWithUser.map((c) => c.id));
+        clearCoursesPendingSync(coursesWithUser.map((c) => c.id), user.id);
         const updated = [...retry.data, ...currentLocal.filter((c) => !retry.data.some((d) => d.title.toLowerCase() === c.title.toLowerCase()))];
         saveLocalUserCourses(user.id, updated);
         notifyCoursesChanged('create', retry.data);
         return retry.data;
       }
     } else if (data && data.length > 0) {
-      clearCoursesPendingSync(coursesWithUser.map((c) => c.id));
+      clearCoursesPendingSync(coursesWithUser.map((c) => c.id), user.id);
       const updated = [...data, ...currentLocal.filter((c) => !data.some((d) => d.id === c.id || d.title.toLowerCase() === c.title.toLowerCase()))];
       saveLocalUserCourses(user.id, updated);
       notifyCoursesChanged('create', data);
@@ -821,24 +936,27 @@ export async function createBatchUserCourses(courses: Array<Omit<DbCourse, 'id' 
 
 export async function updateUserCourse(id: string, updates: Partial<Omit<DbCourse, 'id' | 'user_id' | 'created_at'>>): Promise<DbCourse> {
   const user = getCurrentUserCached() || (await getCurrentUser().catch(() => null));
+  if (!user) {
+    throw new Error('Vous devez être connecté à votre compte pour modifier un cours.');
+  }
+
   const now = new Date().toISOString();
   let updatedCourse: DbCourse = {
     id,
+    user_id: user.id,
     title: updates.title || '',
     body_md: updates.body_md || '',
     tags: updates.tags,
     updated_at: now,
   };
 
-  if (user) {
-    const local = getLocalUserCourses(user.id);
-    const idx = local.findIndex((c) => c.id === id);
-    if (idx !== -1) {
-      updatedCourse = { ...local[idx], ...updates, updated_at: now };
-      local[idx] = updatedCourse;
-      saveLocalUserCourses(user.id, local);
-      notifyCoursesChanged('update', updatedCourse);
-    }
+  const local = getLocalUserCourses(user.id);
+  const idx = local.findIndex((c) => c.id === id);
+  if (idx !== -1) {
+    updatedCourse = { ...local[idx], ...updates, updated_at: now };
+    local[idx] = updatedCourse;
+    saveLocalUserCourses(user.id, local);
+    notifyCoursesChanged('update', updatedCourse);
   }
 
   if (isValidUuid(id)) {
@@ -848,15 +966,16 @@ export async function updateUserCourse(id: string, updates: Partial<Omit<DbCours
         .from('courses')
         .update({ ...updates, updated_at: now })
         .eq('id', id)
+        .eq('user_id', user.id)
         .select()
         .single();
       if (error) throw error;
-      if (data && user) {
-        const local = getLocalUserCourses(user.id);
-        const idx = local.findIndex((c) => c.id === id);
-        if (idx !== -1) {
-          local[idx] = data;
-          saveLocalUserCourses(user.id, local);
+      if (data) {
+        const freshLocal = getLocalUserCourses(user.id);
+        const freshIdx = freshLocal.findIndex((c) => c.id === id);
+        if (freshIdx !== -1) {
+          freshLocal[freshIdx] = data;
+          saveLocalUserCourses(user.id, freshLocal);
           notifyCoursesChanged('update', data);
         }
         return data;
@@ -1015,11 +1134,16 @@ export async function createUserScheduleEvent(event: Omit<DbScheduleEvent, 'id' 
 }
 
 export async function updateUserScheduleEvent(id: string, updates: Partial<Omit<DbScheduleEvent, 'id' | 'user_id' | 'created_at'>>): Promise<DbScheduleEvent> {
+  const user = await getCurrentUser();
+  if (!user) {
+    throw new Error('Vous devez être connecté à votre compte pour modifier un créneau.');
+  }
   const sb = getSupabase();
   const { data, error } = await sb
     .from('schedule_events')
     .update(updates)
     .eq('id', id)
+    .eq('user_id', user.id)
     .select()
     .single();
   if (error) throw error;
@@ -1027,8 +1151,16 @@ export async function updateUserScheduleEvent(id: string, updates: Partial<Omit<
 }
 
 export async function deleteUserScheduleEvent(id: string): Promise<void> {
+  const user = await getCurrentUser();
+  if (!user) {
+    throw new Error('Vous devez être connecté à votre compte pour supprimer un créneau.');
+  }
   const sb = getSupabase();
-  const { error } = await sb.from('schedule_events').delete().eq('id', id);
+  const { error } = await sb
+    .from('schedule_events')
+    .delete()
+    .eq('id', id)
+    .eq('user_id', user.id);
   if (error) throw error;
 }
 
@@ -1091,29 +1223,44 @@ export async function syncTimetableToSupabase(data: {
   // 2. Si un contenu ICS est fourni, on le persiste dans la table courses (avec RLS)
   if (data.icsContent !== undefined) {
     try {
-      const { data: existing } = await sb
+      const { data: existingRows, error: selectErr } = await sb
         .from('courses')
         .select('id')
+        .eq('user_id', user.id)
         .eq('title', TIMETABLE_SYNC_TITLE)
-        .maybeSingle();
+        .order('updated_at', { ascending: false })
+        .limit(1);
+      if (selectErr) throw selectErr;
 
+      const existing = existingRows?.[0];
       if (existing && existing.id) {
         if (!data.icsContent) {
-          await sb.from('courses').delete().eq('id', existing.id);
+          const { error: delErr } = await sb
+            .from('courses')
+            .delete()
+            .eq('user_id', user.id)
+            .eq('title', TIMETABLE_SYNC_TITLE);
+          if (delErr) throw delErr;
         } else {
-          await sb.from('courses').update({
-            body_md: data.icsContent,
-            tags: [SYSTEM_TAG, 'timetable'],
-            updated_at: new Date().toISOString(),
-          }).eq('id', existing.id);
+          const { error: updErr } = await sb
+            .from('courses')
+            .update({
+              body_md: data.icsContent,
+              tags: [SYSTEM_TAG, 'timetable'],
+              updated_at: new Date().toISOString(),
+            })
+            .eq('id', existing.id)
+            .eq('user_id', user.id);
+          if (updErr) throw updErr;
         }
       } else if (data.icsContent) {
-        await sb.from('courses').insert([{
+        const { error: insErr } = await sb.from('courses').insert([{
           user_id: user.id,
           title: TIMETABLE_SYNC_TITLE,
           body_md: data.icsContent,
           tags: [SYSTEM_TAG, 'timetable'],
         }]);
+        if (insErr) throw insErr;
       }
     } catch (dbErr) {
       console.warn('[Supabase Sync] Échec sauvegarde calendrier table courses:', dbErr);
@@ -1132,17 +1279,20 @@ export async function fetchTimetableFromSupabase(): Promise<{
     const user = await getCurrentUser();
     if (!user) return null;
 
-    // 1. Lire d'abord depuis la table courses (stockage robuste)
+    // 1. Lire d'abord depuis la table courses (filtré par user_id, tolérant aux doublons)
     let icsFromDb: string | undefined;
     let updatedAtFromDb: string | undefined;
 
     try {
-      const { data: row } = await sb
+      const { data: rows, error } = await sb
         .from('courses')
         .select('body_md, updated_at')
+        .eq('user_id', user.id)
         .eq('title', TIMETABLE_SYNC_TITLE)
-        .maybeSingle();
+        .order('updated_at', { ascending: false })
+        .limit(1);
 
+      const row = !error && Array.isArray(rows) ? rows[0] : null;
       if (row && row.body_md) {
         icsFromDb = row.body_md;
         updatedAtFromDb = row.updated_at;
@@ -1196,14 +1346,30 @@ export async function createUserReminder(reminder: Omit<DbReminder, 'id' | 'user
 }
 
 export async function toggleUserReminder(id: string, enabled: boolean): Promise<void> {
+  const user = await getCurrentUser();
+  if (!user) {
+    throw new Error('Vous devez être connecté à votre compte pour modifier un rappel.');
+  }
   const sb = getSupabase();
-  const { error } = await sb.from('reminders').update({ enabled }).eq('id', id);
+  const { error } = await sb
+    .from('reminders')
+    .update({ enabled })
+    .eq('id', id)
+    .eq('user_id', user.id);
   if (error) throw error;
 }
 
 export async function deleteUserReminder(id: string): Promise<void> {
+  const user = await getCurrentUser();
+  if (!user) {
+    throw new Error('Vous devez être connecté à votre compte pour supprimer un rappel.');
+  }
   const sb = getSupabase();
-  const { error } = await sb.from('reminders').delete().eq('id', id);
+  const { error } = await sb
+    .from('reminders')
+    .delete()
+    .eq('id', id)
+    .eq('user_id', user.id);
   if (error) throw error;
 }
 
@@ -1421,15 +1587,16 @@ export async function saveUserAmbianceColor(color: AmbianceColorId): Promise<Amb
     },
   });
 
-  // Synchronisation complémentaire sur la table profiles (si la colonne est présente)
-  try {
-    await sb
-      .from('profiles')
-      .upsert({ id: user.id, ambiance_color: normalized }, { onConflict: 'id' });
-  } catch {}
+  // Synchronisation complémentaire sur la table profiles
+  const { error: profileErr } = await sb
+    .from('profiles')
+    .upsert({ id: user.id, ambiance_color: normalized }, { onConflict: 'id' });
 
   if (authErr) {
     throw authErr;
+  }
+  if (profileErr) {
+    throw profileErr;
   }
 
   return normalized;

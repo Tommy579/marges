@@ -1,8 +1,10 @@
 // @ts-check
 import { defineConfig } from 'astro/config';
+import { unified } from '@astrojs/markdown-remark';
 import mdx from '@astrojs/mdx';
 import sitemap from '@astrojs/sitemap';
 import rehypeFrenchTypography from './src/utils/rehype-french-typography.mjs';
+import { proxyCalendarRequest } from './src/utils/calendarProxy.mjs';
 
 export default defineConfig({
   // Configuration GitHub Pages
@@ -16,12 +18,14 @@ export default defineConfig({
   },
   markdown: {
     syntaxHighlight: false,
-    rehypePlugins: [rehypeFrenchTypography],
-    remarkRehype: {
-      footnoteLabel: 'Notes',
-      footnoteLabelTagName: 'h2',
-      footnoteBackLabel: 'Retour au texte',
-    },
+    processor: unified({
+      rehypePlugins: [rehypeFrenchTypography],
+      remarkRehype: {
+        footnoteLabel: 'Notes',
+        footnoteLabelTagName: 'h2',
+        footnoteBackLabel: 'Retour au texte',
+      },
+    }),
   },
   vite: {
     plugins: [
@@ -32,37 +36,13 @@ export default defineConfig({
             if (!req.url || !req.url.includes('/api/calendar/proxy')) {
               return next();
             }
-            try {
-              const parsed = new URL(req.url, 'http://localhost');
-              const targetUrl = parsed.searchParams.get('url');
-              if (!targetUrl) {
-                res.statusCode = 400;
-                res.setHeader('Content-Type', 'application/json');
-                res.end(JSON.stringify({ error: 'Paramètre url requis' }));
-                return;
-              }
-              const upstream = await fetch(targetUrl, {
-                headers: {
-                  'User-Agent': 'Mozilla/5.0 (compatible; Marges-Calendar-Sync/1.0)',
-                  Accept: 'text/calendar, application/octet-stream, text/plain, */*',
-                },
-              });
-              if (!upstream.ok) {
-                res.statusCode = 502;
-                res.setHeader('Content-Type', 'application/json');
-                res.end(JSON.stringify({ error: `HTTP ${upstream.status}` }));
-                return;
-              }
-              const text = await upstream.text();
-              res.statusCode = 200;
-              res.setHeader('Content-Type', 'text/calendar; charset=utf-8');
-              res.setHeader('Access-Control-Allow-Origin', '*');
-              res.end(text);
-            } catch (err) {
-              res.statusCode = 500;
-              res.setHeader('Content-Type', 'application/json');
-              res.end(JSON.stringify({ error: String(err) }));
-            }
+            const parsed = new URL(req.url, 'http://localhost');
+            const targetUrl = parsed.searchParams.get('url') || '';
+            const result = await proxyCalendarRequest(targetUrl);
+            res.statusCode = result.status;
+            res.setHeader('Content-Type', result.contentType);
+            res.setHeader('X-Content-Type-Options', 'nosniff');
+            res.end(result.body);
           });
         },
       },

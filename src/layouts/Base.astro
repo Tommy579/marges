@@ -39,9 +39,11 @@ const websiteLd = {
   '@type': 'WebSite',
   name: SITE.title,
   description: SITE.description,
-  url: Astro.site?.href,
+  url: new URL(url('/'), Astro.site).href,
   inLanguage: 'fr-FR',
 };
+
+const safeJsonLd = JSON.stringify(jsonLd ?? websiteLd).replace(/</g, '\\u003c');
 
 const isEspace = Astro.url.pathname.includes('/espace');
 ---
@@ -78,6 +80,7 @@ const isEspace = Astro.url.pathname.includes('/espace');
           var meta = doc.querySelector('meta[name="color-scheme"]');
           if (meta) meta.setAttribute('content', pref || 'light dark');
         }
+        var ALLOWED_AMBIANCES = ['rose', 'vert', 'bleu', 'lavande', 'peche', 'citron', 'menthe'];
         function savedAccountAmbiance() {
           try {
             for (var i = 0; i < localStorage.length; i++) {
@@ -88,7 +91,7 @@ const isEspace = Astro.url.pathname.includes('/espace');
                   var parsed = JSON.parse(raw);
                   var u = (parsed && parsed.user) || (parsed && parsed.currentSession && parsed.currentSession.user);
                   var c = u && u.user_metadata && u.user_metadata.ambiance_color;
-                  if (c && typeof c === 'string' && c !== 'default') return c;
+                  if (c && typeof c === 'string' && ALLOWED_AMBIANCES.indexOf(c) !== -1) return c;
                 }
               }
             }
@@ -126,7 +129,7 @@ const isEspace = Astro.url.pathname.includes('/espace');
     <link rel="apple-touch-icon" sizes="180x180" href={`${url('/apple-touch-icon.png')}?v=3`} />
     <link rel="manifest" href={`${url('/site.webmanifest')}?v=3`} />
 
-    <link rel="alternate" type="application/rss+xml" title={`${SITE.title} — flux RSS`} href={new URL('rss.xml', Astro.site)} />
+    <link rel="alternate" type="application/rss+xml" title={`${SITE.title} — flux RSS`} href={new URL(url('/rss.xml'), Astro.site)} />
     <link rel="sitemap" href={url('/sitemap-index.xml')} />
 
     <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -157,7 +160,7 @@ const isEspace = Astro.url.pathname.includes('/espace');
     <meta name="twitter:image" content={ogImage} />
 
     <!-- Données structurées -->
-    <script type="application/ld+json" set:html={JSON.stringify(jsonLd ?? websiteLd)} />
+    <script type="application/ld+json" set:html={safeJsonLd} />
 
     <!-- Verrouillage d'accès au site si non connecté -->
     <script is:inline define:vars={{ espaceUrl: url('/espace/') }}>

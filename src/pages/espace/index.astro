@@ -557,7 +557,7 @@ const localPresetCourses = getCourses().map((s) => {
   } from '../../utils/supabase';
   import { STORAGE_KEYS, loadPersistent, savePersistent } from '../../utils/persistence';
   import { syncTimetableState, parseIcsEvents, type ParsedCalendarEvent } from '../../utils/timetable';
-  import { url } from '../../utils/url';
+  import { url, sanitizeSameOriginPath } from '../../utils/url';
   import { setupPdfViewerModal, openPdfViewer } from '../../utils/pdfViewer';
   import { processFolderUpload } from '../../utils/courseImport';
   import { toast } from '../../utils/toast';
@@ -629,10 +629,14 @@ const localPresetCourses = getCourses().map((s) => {
       const u = inlineSupabaseUrl.value.trim();
       const k = inlineSupabaseKey.value.trim();
       if (!u || !k) return;
-      saveSupabaseCredentials(u, k);
-      notify('Configuration Supabase enregistrée avec succès.');
-      if (boxSupabaseInline) boxSupabaseInline.style.display = 'none';
-      await refreshSessionState();
+      try {
+        saveSupabaseCredentials(u, k);
+        notify('Configuration Supabase enregistrée avec succès.');
+        if (boxSupabaseInline) boxSupabaseInline.style.display = 'none';
+        await refreshSessionState();
+      } catch (err: any) {
+        notify(err?.message || 'Identifiants Supabase invalides.', true);
+      }
     });
 
     // Badges
@@ -778,8 +782,9 @@ const localPresetCourses = getCourses().map((s) => {
         notify('Connexion réussie.');
         document.documentElement.classList.add('is-authenticated');
         const redirectParam = new URLSearchParams(window.location.search).get('redirect');
-        if (redirectParam && redirectParam.startsWith('/')) {
-          window.location.replace(redirectParam);
+        const safeRedirect = redirectParam ? sanitizeSameOriginPath(redirectParam, '') : '';
+        if (safeRedirect) {
+          window.location.replace(safeRedirect);
           return;
         }
         await refreshSessionState();
@@ -1587,6 +1592,11 @@ const localPresetCourses = getCourses().map((s) => {
       const location = (document.getElementById('schedule-input-location') as HTMLInputElement).value.trim();
       const notes = (document.getElementById('schedule-input-notes') as HTMLInputElement).value.trim();
 
+      if (!start_time || !end_time || end_time <= start_time) {
+        notify("L'heure de fin doit être postérieure à l'heure de début.", true);
+        return;
+      }
+
       try {
         await createUserScheduleEvent({
           title,
@@ -1647,7 +1657,7 @@ const localPresetCourses = getCourses().map((s) => {
           <div class="reminder-left">
             <span class="tag-pill tag-kind">${esc(r.kind)}</span>
             <strong class="reminder-label">${esc(r.label || 'Rappel')}</strong>
-            <span class="reminder-time-tag">${timeFormatted}</span>
+            <span class="reminder-time-tag">${esc(timeFormatted)}</span>
           </div>
           <div class="reminder-actions">
             <label class="toggle-switch" title="Activer / Désactiver">

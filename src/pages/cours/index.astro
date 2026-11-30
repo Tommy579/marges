@@ -620,8 +620,8 @@ const subjectsList = subjects.map((s) => ({
                   : `<button
                       type="button"
                       class="btn btn--sm btn-add-in-subject"
-                      data-subject-target="${subject}"
-                      title="Ajouter un document dans ${subject}"
+                      data-subject-target="${esc(subject)}"
+                      title="Ajouter un document dans ${esc(subject)}"
                     >
                       + Ajouter un cours
                     </button>`
@@ -629,8 +629,8 @@ const subjectsList = subjects.map((s) => ({
                 <button
                   type="button"
                   class="btn btn--danger btn--sm btn-del-subject"
-                  data-subject-target="${subject}"
-                  title="Supprimer la matière « ${subject} »"
+                  data-subject-target="${esc(subject)}"
+                  title="Supprimer la matière « ${esc(subject)} »"
                 >
                   ✕
                 </button>
@@ -734,7 +734,7 @@ const subjectsList = subjects.map((s) => ({
 
             li.innerHTML = `
               <div class="file-info">
-                <span class="file-badge ${badgeClass}">${badgeLabel}</span>
+                <span class="file-badge ${badgeClass}">${esc(badgeLabel)}</span>
                 <span class="file-name" style="cursor: pointer;" title="Consulter ${esc(file.title)}">${esc(file.title)}</span>
               </div>
               <div class="file-actions meta">

@@ -467,6 +467,8 @@ const totalFiles = subjects.reduce((acc, s) => acc + s.stats.totalFiles, 0);
     clearUserCourses,
     getSupabaseCredentials,
     saveSupabaseCredentials,
+    isValidSupabaseUrl,
+    clearLocalUserData,
     resetSupabaseCredentialsToDefault,
     formatSupabaseError,
     AMBIANCE_OPTIONS,
@@ -476,6 +478,7 @@ const totalFiles = subjects.reduce((acc, s) => acc + s.stats.totalFiles, 0);
     normalizeAmbianceColor,
     type AmbianceColorId,
   } from '../../utils/supabase';
+  import { clearLocalDocumentDatabase } from '../../utils/fileStorage';
   import { toast } from '../../utils/toast';
   import {
     getAiSettings,
@@ -868,9 +871,13 @@ const totalFiles = subjects.reduce((acc, s) => acc + s.stats.totalFiles, 0);
         toast('Veuillez renseigner à la fois le Project URL et la clé publique.', 'error');
         return;
       }
-      saveSupabaseCredentials(urlVal, keyVal);
-      updateSupabaseUI();
-      toast('Identifiants Supabase enregistrés dans votre navigateur.', 'success');
+      try {
+        saveSupabaseCredentials(urlVal, keyVal);
+        updateSupabaseUI();
+        toast('Identifiants Supabase enregistrés dans votre navigateur.', 'success');
+      } catch (err: any) {
+        toast(err?.message || 'Identifiants Supabase invalides.', 'error');
+      }
     });
 
     btnTestSupabase?.addEventListener('click', async () => {
@@ -879,6 +886,10 @@ const totalFiles = subjects.reduce((acc, s) => acc + s.stats.totalFiles, 0);
       const keyVal = supabaseAnonInput.value.trim() || creds.anonKey;
       if (!urlVal || !keyVal) {
         toast('Veuillez d’abord renseigner vos identifiants Supabase.', 'error');
+        return;
+      }
+      if (!isValidSupabaseUrl(urlVal)) {
+        toast("L'URL Supabase doit utiliser HTTPS (ou http://localhost).", 'error');
         return;
       }
       if (supabaseDesc) supabaseDesc.textContent = 'Test de connexion en cours...';
@@ -1087,6 +1098,8 @@ const totalFiles = subjects.reduce((acc, s) => acc + s.stats.totalFiles, 0);
           deleteCookie(k);
           localStorage.removeItem(k);
         });
+        clearLocalUserData();
+        await clearLocalDocumentDatabase().catch(() => {});
         localStorage.removeItem('marges_supabase_url');
         localStorage.removeItem('marges_supabase_anon_key');
         toast('Toutes les données locales ont été réinitialisées.', 'info');

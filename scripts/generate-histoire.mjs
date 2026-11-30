@@ -1,24 +1,25 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { GoogleGenAI, ThinkingLevel } from '@google/genai';
 
-// Charge le fichier .env local s'il existe (Node 20.12+ / 22+)
-try {
-  if (fs.existsSync(path.resolve('.env')) && typeof process.loadEnvFile === 'function') {
-    process.loadEnvFile(path.resolve('.env'));
+function createGeminiClient() {
+  // Charge le fichier .env local s'il existe (Node 20.12+ / 22+)
+  try {
+    if (fs.existsSync(path.resolve('.env')) && typeof process.loadEnvFile === 'function') {
+      process.loadEnvFile(path.resolve('.env'));
+    }
+  } catch {
+    // Ignore si .env est absent ou déjà injecté dans l'environnement
   }
-} catch {
-  // Ignore si .env est absent ou déjà injecté dans l'environnement
-}
 
-// 1. Clé API (Google Cloud Console prioritaire, fallback GEMINI_API_KEY)
-const apiKey = (process.env.GOOGLE_API_KEY || process.env.GEMINI_API_KEY || '').trim();
-if (!apiKey) {
-  console.error("❌ Erreur : Variable d'environnement GOOGLE_API_KEY (ou GEMINI_API_KEY) manquante.");
-  process.exit(1);
+  const apiKey = (process.env.GOOGLE_API_KEY || process.env.GEMINI_API_KEY || '').trim();
+  if (!apiKey) {
+    console.error("❌ Erreur : Variable d'environnement GOOGLE_API_KEY (ou GEMINI_API_KEY) manquante.");
+    process.exit(1);
+  }
+  return new GoogleGenAI({ apiKey });
 }
-
-const ai = new GoogleGenAI({ apiKey });
 
 const targetDir = path.resolve('src/content/textes');
 const STORY_TYPE = 'histoire';
@@ -148,8 +149,29 @@ function getErrorSummary(err) {
   return 'UNKNOWN';
 }
 
-function unquote(value) {
-  return value.trim().replace(/^["']|["']$/g, '').trim();
+export function shouldTryNextModel(err) {
+  if (!err) return false;
+  if (isTransientError(err)) return true;
+  const status = Number(err.status ?? err.code ?? err.httpStatus);
+  if (status === 404) return true;
+  if (status === 401 || status === 403) return false;
+  const msg = typeof err === 'string' ? err : `${err.message || ''} ${err.statusText || ''}`;
+  return /NOT_FOUND|model.*not found|not supported for generateContent|deprecated/i.test(msg);
+}
+
+export function unquote(value) {
+  const trimmed = String(value ?? '').trim();
+  if (trimmed.startsWith('"') && trimmed.endsWith('"') && trimmed.length >= 2) {
+    try {
+      return JSON.parse(trimmed);
+    } catch {
+      return trimmed.slice(1, -1).replace(/\\n/g, '\n').replace(/\\r/g, '\r').replace(/\\t/g, '\t').replace(/\\"/g, '"').replace(/\\\\/g, '\\');
+    }
+  }
+  if (trimmed.startsWith("'") && trimmed.endsWith("'") && trimmed.length >= 2) {
+    return trimmed.slice(1, -1).replace(/''/g, "'");
+  }
+  return trimmed;
 }
 
 /**
@@ -218,9 +240,9 @@ function parseStory(rawText) {
   return { title, summary, subtitle, body, words };
 }
 
-/** Échappe une chaîne pour une valeur YAML entre guillemets doubles. */
-function yamlString(value) {
-  return `"${String(value).replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
+/** Échappe une chaîne pour une valeur YAML entre guillemets doubles (prévention injection YAML). */
+export function yamlString(value) {
+  return JSON.stringify(String(value ?? ''));
 }
 
 /** Assemble le fichier final (frontmatter conforme au schéma + corps). */
@@ -262,7 +284,7 @@ const MAX_RETRIES = RETRY_DELAYS_MS.length;
 /**
  * Appel Gemini avec Exponential Backoff + Jitter et fallback multi-modèles.
  */
-async function generateWithFallbackAndRetry(prompt) {
+async function generateWithFallbackAndRetry(ai, prompt, existingTitles = []) {
   const thinkingLevel = process.env.GEMINI_THINKING_LEVEL || ThinkingLevel.MEDIUM;
   const candidateModels = Array.from(
     new Set(
@@ -277,6 +299,7 @@ async function generateWithFallbackAndRetry(prompt) {
   );
 
   let lastError = null;
+  const normalizedExisting = new Set(existingTitles.map((t) => t.trim().toLowerCase()));
 
   for (let modelIdx = 0; modelIdx < candidateModels.length; modelIdx++) {
     const model = candidateModels[modelIdx];
@@ -304,16 +327,25 @@ async function generateWithFallbackAndRetry(prompt) {
         }
 
         const story = parseStory(rawText);
+        if (normalizedExisting.has(story.title.trim().toLowerCase())) {
+          throw new ContentValidationError(`Titre déjà utilisé : « ${story.title} ».`);
+        }
 
         return { story, modelUsed: model };
       } catch (err) {
         lastError = err;
         const isTransient = isTransientError(err);
+        const canFallbackModel = shouldTryNextModel(err);
         const errCode = getErrorSummary(err);
 
-        if (!isTransient) {
+        if (!canFallbackModel) {
           console.error(`❌ Erreur fatale non transitoire (${errCode}) avec ${model} :`, err.message || err);
           throw err;
+        }
+
+        if (!isTransient) {
+          console.warn(`⚠️ Modèle ${model} indisponible (${errCode}), bascule vers le modèle suivant...`);
+          break;
         }
 
         if (attempt < MAX_RETRIES) {
@@ -396,7 +428,8 @@ N'invente pas de champ supplémentaire (pas de themes, pas de date, pas de réf�
 Varie par rapport aux titres déjà publiés :
 ${existingTitles.length > 0 ? existingTitles.map((t) => `- « ${t} »`).join('\n') : '- (aucune histoire publiée pour l’instant)'}`;
 
-  const { story, modelUsed } = await generateWithFallbackAndRetry(prompt);
+  const ai = createGeminiClient();
+  const { story, modelUsed } = await generateWithFallbackAndRetry(ai, prompt, existingTitles);
 
   if (existingTitles.some((t) => t.trim().toLowerCase() === story.title.trim().toLowerCase())) {
     console.error(`❌ Titre déjà utilisé : « ${story.title} ».`);
@@ -423,7 +456,12 @@ ${existingTitles.length > 0 ? existingTitles.map((t) => `- « ${t} »`).join('\n
   console.log(`   Mots    : ${story.words}`);
 }
 
-main().catch((err) => {
-  console.error("❌ Échec définitif de la génération de l'histoire :", err.message || err);
-  process.exit(1); // Sortie en erreur pour empêcher un commit corrompu
-});
+const isDirectRun =
+  process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+
+if (isDirectRun) {
+  main().catch((err) => {
+    console.error("❌ Échec définitif de la génération de l'histoire :", err.message || err);
+    process.exit(1); // Sortie en erreur pour empêcher un commit corrompu
+  });
+}

@@ -79,17 +79,21 @@ export function loadPuterScript(): Promise<any> {
   if (puterLoadingPromise) return puterLoadingPromise;
 
   puterLoadingPromise = new Promise((resolve, reject) => {
-    const existing = document.querySelector('script[src*="js.puter.com"]');
+    const fail = (msg: string) => {
+      puterLoadingPromise = null;
+      reject(new Error(msg));
+    };
+    const existing = document.querySelector?.('script[src*="js.puter.com"]');
     if (existing) {
       existing.addEventListener('load', () => resolve(anyWindow.puter));
-      existing.addEventListener('error', () => reject(new Error('Échec du chargement de Puter.js')));
+      existing.addEventListener('error', () => fail('Échec du chargement de Puter.js'));
       return;
     }
     const script = document.createElement('script');
     script.src = 'https://js.puter.com/v2/';
     script.async = true;
     script.onload = () => resolve((window as any).puter);
-    script.onerror = () => reject(new Error('Impossible de charger Puter.js. Vérifiez votre connexion.'));
+    script.onerror = () => fail('Impossible de charger Puter.js. Vérifiez votre connexion.');
     document.head.appendChild(script);
   });
 
@@ -161,6 +165,18 @@ async function generateViaPuter(systemPrompt: string, userPrompt: string): Promi
   return String(response).trim();
 }
 
+const AI_FETCH_TIMEOUT_MS = 45_000;
+
+async function fetchWithTimeout(input: string, init: RequestInit): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), AI_FETCH_TIMEOUT_MS);
+  try {
+    return await fetch(input, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /**
  * Appel direct à l'API Google Gemini avec clé utilisateur.
  */
@@ -168,7 +184,7 @@ async function generateViaGemini(systemPrompt: string, userPrompt: string, apiKe
   if (!apiKey) throw new Error("Aucune clé Google Gemini configurée. Ajoutez votre clé dans Configuration.");
 
   const model = 'gemini-2.5-flash';
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
 
   const body = {
     systemInstruction: {
@@ -186,9 +202,12 @@ async function generateViaGemini(systemPrompt: string, userPrompt: string, apiKe
     },
   };
 
-  const res = await fetch(url, {
+  const res = await fetchWithTimeout(url, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      'x-goog-api-key': apiKey,
+    },
     body: JSON.stringify(body),
   });
 
@@ -224,7 +243,7 @@ async function generateViaGroq(systemPrompt: string, userPrompt: string, apiKey:
     max_tokens: 6000,
   };
 
-  const res = await fetch(url, {
+  const res = await fetchWithTimeout(url, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -292,12 +311,12 @@ export async function generateCourseDraft(options: GenerateDraftOptions): Promis
   const provider = options.provider || settings.provider || 'puter';
   const { systemPrompt, userPrompt } = buildPrompts(mode, title, notes);
 
-  if (provider === 'gemini' && settings.geminiKey) {
+  if (provider === 'gemini') {
     const text = await generateViaGemini(systemPrompt, userPrompt, settings.geminiKey);
     return { text, providerUsed: 'Google Gemini (clé personnelle)' };
   }
 
-  if (provider === 'groq' && settings.groqKey) {
+  if (provider === 'groq') {
     const text = await generateViaGroq(systemPrompt, userPrompt, settings.groqKey);
     return { text, providerUsed: 'Groq Llama 3.3 (clé personnelle)' };
   }

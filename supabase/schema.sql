@@ -4,12 +4,24 @@
 create table if not exists public.profiles (
   id uuid primary key references auth.users (id) on delete cascade,
   display_name text,
-  ambiance_color text not null default 'default',
+  ambiance_color text not null default 'default'
+    check (ambiance_color in ('default', 'rose', 'vert', 'bleu', 'lavande', 'peche', 'citron', 'menthe')),
   created_at timestamptz not null default now()
 );
 
 alter table public.profiles
   add column if not exists ambiance_color text not null default 'default';
+
+do $$
+begin
+  if not exists (
+    select 1 from pg_constraint where conname = 'profiles_ambiance_color_check'
+  ) then
+    alter table public.profiles
+      add constraint profiles_ambiance_color_check
+      check (ambiance_color in ('default', 'rose', 'vert', 'bleu', 'lavande', 'peche', 'citron', 'menthe'));
+  end if;
+end $$;
 
 create table if not exists public.courses (
   id uuid primary key default gen_random_uuid(),
@@ -21,6 +33,22 @@ create table if not exists public.courses (
   updated_at timestamptz not null default now()
 );
 
+create or replace function public.set_courses_updated_at()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  new.updated_at = now();
+  return new;
+end;
+$$;
+
+drop trigger if exists set_courses_updated_at_trigger on public.courses;
+create trigger set_courses_updated_at_trigger
+  before update on public.courses
+  for each row execute function public.set_courses_updated_at();
+
 create table if not exists public.schedule_events (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
@@ -30,8 +58,20 @@ create table if not exists public.schedule_events (
   end_time time not null,
   location text,
   notes text,
-  created_at timestamptz not null default now()
+  created_at timestamptz not null default now(),
+  constraint schedule_events_time_order_check check (end_time > start_time)
 );
+
+do $$
+begin
+  if not exists (
+    select 1 from pg_constraint where conname = 'schedule_events_time_order_check'
+  ) then
+    alter table public.schedule_events
+      add constraint schedule_events_time_order_check
+      check (end_time > start_time);
+  end if;
+end $$;
 
 create table if not exists public.reminders (
   id uuid primary key default gen_random_uuid(),
@@ -40,12 +80,19 @@ create table if not exists public.reminders (
   label text,
   target_slug text,                       -- texte/cours visé, si précis
   time_of_day time not null,              -- heure locale de l'utilisateur
-  days_of_week smallint[] not null default '{1,2,3,4,5,6,7}',
+  days_of_week smallint[] not null default '{1,2,3,4,5,6,7}'
+    check (
+      cardinality(days_of_week) between 1 and 7
+      and days_of_week <@ array[1,2,3,4,5,6,7]::smallint[]
+    ),
   enabled boolean not null default true,
   created_at timestamptz not null default now()
 );
 
 create index if not exists courses_user_id_idx on public.courses (user_id);
+create unique index if not exists courses_user_timetable_unique_idx
+  on public.courses (user_id)
+  where title = '__USER_TIMETABLE_ICS__';
 create index if not exists schedule_events_user_id_idx on public.schedule_events (user_id);
 create index if not exists schedule_events_user_day_idx on public.schedule_events (user_id, day_of_week);
 create index if not exists reminders_user_id_idx on public.reminders (user_id);
@@ -133,9 +180,32 @@ grant select on public.ping to anon, authenticated;
 -- 6. STOCKAGE SUPABASE STORAGE (Bucket course-files)
 -- =====================================================================
 -- Création du bucket privé pour stocker les fichiers de cours (PDF, Word, etc.)
-insert into storage.buckets (id, name, public)
-values ('course-files', 'course-files', false)
-on conflict (id) do nothing;
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values (
+  'course-files',
+  'course-files',
+  false,
+  52428800,
+  array[
+    'application/pdf',
+    'application/msword',
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    'application/vnd.oasis.opendocument.text',
+    'application/rtf',
+    'text/plain',
+    'text/markdown',
+    'text/csv',
+    'image/png',
+    'image/jpeg',
+    'image/webp',
+    'application/octet-stream'
+  ]
+)
+on conflict (id) do update
+set
+  public = excluded.public,
+  file_size_limit = excluded.file_size_limit,
+  allowed_mime_types = excluded.allowed_mime_types;
 
 -- RLS sur storage.objects : l'utilisateur authentifié gère uniquement son dossier personnel (${auth.uid()}/*)
 drop policy if exists "course_files_select" on storage.objects;

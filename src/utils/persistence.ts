@@ -35,6 +35,11 @@ export interface NotificationLogItem {
 }
 
 const ONE_YEAR_SEC = 365 * 24 * 60 * 60;
+const MAX_COOKIE_ENCODED_BYTES = 3500;
+
+function isSecureOrigin(): boolean {
+  return typeof window !== 'undefined' && window.location?.protocol === 'https:';
+}
 
 /**
  * Enregistre un cookie sécurisé avec expiration sur 1 an.
@@ -43,7 +48,8 @@ export function setCookie(name: string, value: string, maxAgeSec: number = ONE_Y
   if (typeof document === 'undefined') return;
   try {
     const encoded = encodeURIComponent(value);
-    document.cookie = `${name}=${encoded}; path=/; max-age=${maxAgeSec}; SameSite=Lax`;
+    const secureFlag = isSecureOrigin() ? '; Secure' : '';
+    document.cookie = `${name}=${encoded}; path=/; max-age=${maxAgeSec}; SameSite=Lax${secureFlag}`;
   } catch (err) {
     console.warn(`[Persistence] Erreur setCookie(${name}):`, err);
   }
@@ -55,7 +61,12 @@ export function setCookie(name: string, value: string, maxAgeSec: number = ONE_Y
 export function getCookie(name: string): string | null {
   if (typeof document === 'undefined') return null;
   const match = document.cookie.match(new RegExp('(?:^|; )' + name.replace(/([.$?*|{}()[\]\\/+^])/g, '\\$1') + '=([^;]*)'));
-  return match ? decodeURIComponent(match[1]) : null;
+  if (!match) return null;
+  try {
+    return decodeURIComponent(match[1]);
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -63,7 +74,8 @@ export function getCookie(name: string): string | null {
  */
 export function deleteCookie(name: string): void {
   if (typeof document === 'undefined') return;
-  document.cookie = `${name}=; path=/; max-age=0; SameSite=Lax`;
+  const secureFlag = isSecureOrigin() ? '; Secure' : '';
+  document.cookie = `${name}=; path=/; max-age=0; SameSite=Lax${secureFlag}`;
 }
 
 /**
@@ -79,11 +91,13 @@ export function savePersistent(key: string, value: string): void {
     console.warn(`[Persistence] localStorage plein ou indisponible pour ${key}:`, err);
   }
 
-  // 2. Sauvegarde Cookie
+  // 2. Sauvegarde Cookie (limite calculée sur la taille encodée réelle)
   try {
-    if (value.length < 3500) {
+    const encodedLength = encodeURIComponent(value).length;
+    if (encodedLength < MAX_COOKIE_ENCODED_BYTES) {
       setCookie(key, value);
     } else {
+      deleteCookie(key);
       setCookie(`${key}_meta`, JSON.stringify({ size: value.length, updated: Date.now() }));
     }
   } catch (err) {
@@ -100,8 +114,8 @@ export function loadPersistent(key: string): string | null {
   // 1. Essai LocalStorage
   try {
     const local = localStorage.getItem(key);
-    if (local) {
-      if (local.length < 3500 && !getCookie(key)) {
+    if (local !== null) {
+      if (encodeURIComponent(local).length < MAX_COOKIE_ENCODED_BYTES && getCookie(key) === null) {
         setCookie(key, local);
       }
       return local;
@@ -110,7 +124,7 @@ export function loadPersistent(key: string): string | null {
 
   // 2. Repli Cookie
   const fromCookie = getCookie(key);
-  if (fromCookie) {
+  if (fromCookie !== null) {
     try {
       localStorage.setItem(key, fromCookie);
     } catch {}

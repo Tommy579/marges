@@ -6,7 +6,7 @@ import TableOfContents from '../components/TableOfContents.astro';
 import { SITE } from '../consts';
 import { readingTime } from '../utils/readingTime';
 import { formatDate, textUrl, themeLabel, typeLabel, fr, type Texte } from '../utils/textes';
-import { url as getUrl } from '../utils/url';
+import { url as getUrl, sanitizeExternalUrl } from '../utils/url';
 
 interface Props {
   entry: Texte;
@@ -48,11 +48,11 @@ const jsonLd = {
   inLanguage: 'fr-FR',
   url: url.href,
   mainEntityOfPage: url.href,
-  image: new URL('/og-default.png', Astro.site).href,
+  image: new URL(getUrl('/og-default.png'), Astro.site).href,
   keywords: themes.map(themeLabel).join(', '),
   timeRequired: `PT${minutes}M`,
   author: { '@type': 'Person', name: SITE.author },
-  publisher: { '@type': 'Organization', name: SITE.title, url: Astro.site?.href },
+  publisher: { '@type': 'Organization', name: SITE.title, url: new URL(getUrl('/'), Astro.site).href },
 };
 ---
 
@@ -152,19 +152,22 @@ const jsonLd = {
           <aside class="further" aria-labelledby="pour-aller-plus-loin">
             <h2 id="pour-aller-plus-loin" class="label">Pour aller plus loin</h2>
             <ul>
-              {references.map((r) => (
-                <li>
-                  {r.author && <span class="ref-author">{r.author}, </span>}
-                  {r.url ? (
-                    <a href={r.url} rel="noopener" target="_blank">
+              {references.map((r) => {
+                const safeHref = sanitizeExternalUrl(r.url);
+                return (
+                  <li>
+                    {r.author && <span class="ref-author">{r.author}, </span>}
+                    {safeHref ? (
+                      <a href={safeHref} rel="noopener noreferrer" target="_blank">
+                        <cite>{fr(r.title)}</cite>
+                      </a>
+                    ) : (
                       <cite>{fr(r.title)}</cite>
-                    </a>
-                  ) : (
-                    <cite>{fr(r.title)}</cite>
-                  )}
-                  {r.note && <span class="ref-note">. {fr(r.note)}</span>}
-                </li>
-              ))}
+                    )}
+                    {r.note && <span class="ref-note">. {fr(r.note)}</span>}
+                  </li>
+                );
+              })}
             </ul>
           </aside>
         )

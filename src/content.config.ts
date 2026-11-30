@@ -26,7 +26,20 @@ const textes = defineCollection({
           title: z.string(),
           author: z.string().optional(),
           note: z.string().optional(),
-          url: z.string().optional(),
+          url: z
+            .string()
+            .refine(
+              (val) => {
+                try {
+                  const parsed = new URL(val);
+                  return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+                } catch {
+                  return false;
+                }
+              },
+              { message: 'Reference URL must use http:// or https://' },
+            )
+            .optional(),
         }),
       )
       .default([]),

@@ -1,24 +1,26 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { parse as parseYaml } from 'yaml';
 import { GoogleGenAI, ThinkingLevel } from '@google/genai';
 
-// Charge le fichier .env local s'il existe (Node 20.12+ / 22+)
-try {
-  if (fs.existsSync(path.resolve('.env')) && typeof process.loadEnvFile === 'function') {
-    process.loadEnvFile(path.resolve('.env'));
+function createGeminiClient() {
+  // Charge le fichier .env local s'il existe (Node 20.12+ / 22+)
+  try {
+    if (fs.existsSync(path.resolve('.env')) && typeof process.loadEnvFile === 'function') {
+      process.loadEnvFile(path.resolve('.env'));
+    }
+  } catch {
+    // Ignore si .env est absent ou déjà injecté dans l'environnement
   }
-} catch {
-  // Ignore si .env est absent ou déjà injecté dans l'environnement
-}
 
-// 1. Vérification de la clé API (Google Cloud Console prioritaire, fallback GEMINI_API_KEY)
-const apiKey = (process.env.GOOGLE_API_KEY || process.env.GEMINI_API_KEY || '').trim();
-if (!apiKey) {
-  console.error("❌ Erreur : Variable d'environnement GOOGLE_API_KEY (ou GEMINI_API_KEY) manquante.");
-  process.exit(1);
+  const apiKey = (process.env.GOOGLE_API_KEY || process.env.GEMINI_API_KEY || '').trim();
+  if (!apiKey) {
+    console.error("❌ Erreur : Variable d'environnement GOOGLE_API_KEY (ou GEMINI_API_KEY) manquante.");
+    process.exit(1);
+  }
+  return new GoogleGenAI({ apiKey });
 }
-
-const ai = new GoogleGenAI({ apiKey });
 
 const THEMES = ['conscience', 'langage', 'ethique', 'travail', 'creativite', 'relations', 'pouvoir', 'attention'];
 const FORMATS = ['essai', 'question', 'dialogue', 'note'];
@@ -155,13 +157,31 @@ function isTransientError(err) {
 }
 
 /**
+ * Indique si une erreur doit déclencher le passage au modèle de secours suivant
+ * (erreurs temporaires OU modèle indisponible/404, mais jamais 401/403).
+ */
+export function shouldTryNextModel(err) {
+  if (!err) return false;
+  if (isTransientError(err)) return true;
+
+  const status = Number(err.status ?? err.code ?? err.httpStatus);
+  if (status === 404) return true;
+  if (status === 401 || status === 403) return false;
+
+  const msg = typeof err === 'string'
+    ? err
+    : `${err.message || ''} ${err.statusText || ''} ${err.code || ''}`;
+  return /NOT_FOUND|model.*not found|not supported for generateContent|deprecated/i.test(msg);
+}
+
+/**
  * Extrait le code ou nom d'erreur pour les logs
  */
 function getErrorSummary(err) {
   if (!err) return 'UNKNOWN';
   if (err.status) return String(err.status);
   const msg = err.message || '';
-  const match = msg.match(/"code":\s*(\d+)/) || msg.match(/\b(503|429|500|502|504)\b/);
+  const match = msg.match(/"code":\s*(\d+)/) || msg.match(/\b(503|429|500|502|504|404)\b/);
   if (match) return match[1];
   const statusMatch = msg.match(/"status":\s*"([^"]+)"/);
   if (statusMatch) return statusMatch[1];
@@ -169,40 +189,65 @@ function getErrorSummary(err) {
 }
 
 /**
- * Vérifie que le frontmatter respecte le schéma de src/content.config.ts.
- * Sans ce garde-fou, un article hors schéma était commité puis cassait le build.
+ * Vérifie que le frontmatter respecte le schéma de src/content.config.ts
+ * en utilisant un vrai parseur YAML (package `yaml`).
  */
-function validateFrontmatter(content) {
-  if (!content.startsWith('---')) {
+export function validateFrontmatter(content) {
+  if (typeof content !== 'string' || !content.startsWith('---')) {
     throw new ContentValidationError('Le frontmatter YAML est absent ou mal formé.');
   }
 
-  const end = content.indexOf('\n---', 3);
-  const block = end === -1 ? content : content.slice(0, end);
+  const endMatch = /\r?\n---(?:\r?\n|$)/.exec(content.slice(3));
+  if (!endMatch) {
+    throw new ContentValidationError('Bloc de frontmatter non refermé par « --- ».');
+  }
 
-  const titleMatch = block.match(/^title:\s*"([^"]+)"/m);
-  if (!titleMatch || !titleMatch[1].trim()) {
+  const yamlText = content.slice(3, 3 + endMatch.index);
+  const body = content.slice(3 + endMatch.index + endMatch[0].length).trim();
+
+  if (!body || body.length < 100) {
+    throw new ContentValidationError('Corps de l’article absent ou trop court.');
+  }
+
+  let data;
+  try {
+    data = parseYaml(yamlText);
+  } catch (err) {
+    throw new ContentValidationError(`Frontmatter YAML invalide : ${err.message}`);
+  }
+
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    throw new ContentValidationError('Le frontmatter YAML doit être un objet.');
+  }
+
+  const title = typeof data.title === 'string' ? data.title.trim() : '';
+  if (!title) {
     throw new ContentValidationError("Impossible d'extraire un titre valide depuis le frontmatter.");
   }
 
-  if (!/^summary:\s*\S/m.test(block)) {
+  const summary = typeof data.summary === 'string' ? data.summary.trim() : '';
+  if (!summary) {
     throw new ContentValidationError('Champ « summary » absent du frontmatter.');
   }
 
-  if (!/^date:\s*\d{4}-\d{2}-\d{2}\s*$/m.test(block)) {
+  const dateStr = data.date instanceof Date
+    ? data.date.toISOString().slice(0, 10)
+    : typeof data.date === 'string'
+      ? data.date.trim()
+      : '';
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
     throw new ContentValidationError('Champ « date » absent ou mal formé (attendu : AAAA-MM-JJ).');
   }
 
-  const typeMatch = block.match(/^type:\s*"?([a-z-]+)"?\s*$/m);
-  if (!typeMatch || !FORMATS.includes(typeMatch[1])) {
+  const type = typeof data.type === 'string' ? data.type.trim() : '';
+  if (!FORMATS.includes(type)) {
     throw new ContentValidationError(
-      `Champ « type » invalide (${typeMatch ? typeMatch[1] : 'absent'}) ; attendu : ${FORMATS.join(', ')}.`
+      `Champ « type » invalide (${type || 'absent'}) ; attendu : ${FORMATS.join(', ')}.`
     );
   }
 
-  const themesMatch = block.match(/^themes:\s*\[([^\]]*)\]/m);
-  const themes = themesMatch
-    ? themesMatch[1].split(',').map((t) => t.trim().replace(/^["']|["']$/g, '')).filter(Boolean)
+  const themes = Array.isArray(data.themes)
+    ? data.themes.map((t) => String(t).trim()).filter(Boolean)
     : [];
   if (themes.length === 0) {
     throw new ContentValidationError('Champ « themes » vide ou absent.');
@@ -214,17 +259,36 @@ function validateFrontmatter(content) {
     );
   }
 
-  if (!/^isAiGenerated:\s*true\s*$/m.test(block)) {
+  if (data.isAiGenerated !== true) {
     throw new ContentValidationError('Champ « isAiGenerated: true » attendu dans le frontmatter.');
   }
 
-  return titleMatch[1].trim();
+  if (data.references !== undefined) {
+    if (!Array.isArray(data.references)) {
+      throw new ContentValidationError('Champ « references » doit être une liste.');
+    }
+    for (const ref of data.references) {
+      if (ref && ref.url !== undefined && ref.url !== null && ref.url !== '') {
+        let parsedRefUrl;
+        try {
+          parsedRefUrl = new URL(String(ref.url));
+        } catch {
+          throw new ContentValidationError(`URL de référence invalide : ${ref.url}`);
+        }
+        if (parsedRefUrl.protocol !== 'http:' && parsedRefUrl.protocol !== 'https:') {
+          throw new ContentValidationError(`URL de référence non autorisée (http/https requis) : ${ref.url}`);
+        }
+      }
+    }
+  }
+
+  return title;
 }
 
 /**
  * Exécute l'appel Gemini avec Exponential Backoff + Jitter et Fallback multi-modèles
  */
-async function generateWithFallbackAndRetry(prompt) {
+async function generateWithFallbackAndRetry(ai, prompt) {
   const thinkingLevel = process.env.GEMINI_THINKING_LEVEL || ThinkingLevel.HIGH;
   const candidateModels = Array.from(
     new Set(
@@ -279,12 +343,17 @@ async function generateWithFallbackAndRetry(prompt) {
       } catch (err) {
         lastError = err;
         const isTransient = isTransientError(err);
+        const canFallbackModel = shouldTryNextModel(err);
         const errCode = getErrorSummary(err);
 
-        if (!isTransient) {
-          // Erreur non temporaire : arrêt immédiat
-          console.error(`❌ Erreur fatale non transitoire (${errCode}) avec ${model} :`, err.message || err);
+        if (!canFallbackModel) {
+          console.error(`❌ Erreur fatale (${errCode}) avec ${model} :`, err.message || err);
           throw err;
+        }
+
+        if (!isTransient) {
+          console.warn(`⚠️ Modèle ${model} indisponible (${errCode}), bascule vers le modèle suivant...`);
+          break;
         }
 
         if (attempt < MAX_RETRIES) {
@@ -370,7 +439,8 @@ references:
 - Rends uniquement le code Markdown brut, sans délimiteurs \`\`\`markdown.`;
 
   try {
-    const { content, title, modelUsed } = await generateWithFallbackAndRetry(prompt);
+    const ai = createGeminiClient();
+    const { content, title, modelUsed } = await generateWithFallbackAndRetry(ai, prompt);
 
     // Slugification propre pour le nom de fichier (ex: 2026-10-14-titre-du-texte.md)
     const slug =
@@ -404,4 +474,9 @@ references:
   }
 }
 
-generateDailyContent();
+const isDirectRun =
+  process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+
+if (isDirectRun) {
+  generateDailyContent();
+}

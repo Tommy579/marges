@@ -54,9 +54,20 @@ export function generateNoteId(): string {
 export function isCourseNote(c: DbCourse): boolean {
   if (!c) return false;
   // Ne pas considérer les conteneurs de matière ou synchronisations de planning comme des notes
-  if (c.title === '__timetable_sync__') return false;
-  if (c.tags && (c.tags.includes('Matière') || c.tags.includes('Dossier importé'))) return false;
-  if (c.body_md && (c.body_md.startsWith('## Matière :') || c.body_md.startsWith('# Dossier importé :'))) return false;
+  if (c.title === '__USER_TIMETABLE_ICS__' || c.title === '__timetable_sync__') return false;
+  if (c.tags && (c.tags.includes('__system__') || c.tags.includes('Matière') || c.tags.includes('Dossier importé'))) {
+    return false;
+  }
+  if (
+    c.body_md &&
+    (c.body_md.startsWith('## Matière :') ||
+      c.body_md.startsWith('# Dossier importé :') ||
+      c.body_md.startsWith('## Arborescence et documents de ') ||
+      c.body_md.startsWith('data:') ||
+      c.body_md.startsWith('[Fichier local :'))
+  ) {
+    return false;
+  }
 
   const isBinaryFile = /\.(pdf|docx?|odt|xlsx?|zip|tar|gz|png|jpe?g)$/i.test(c.title || '');
   if (isBinaryFile && (!c.tags || !c.tags.includes('note'))) return false;
@@ -225,9 +236,10 @@ export function renderNotionMarkdown(md: string): string {
       .replace(/</g, '&lt;')
       .replace(/>/g, '&gt;')
       .trim();
-    const blockHtml = `<div class="notion-code-block"><div class="notion-code-header"><span class="notion-code-lang">${lang || 'code'}</span></div><pre><code>${escapedCode}</code></pre></div>`;
+    const safeLang = String(lang || 'code').replace(/[^a-z0-9_-]/gi, '');
+    const blockHtml = `<div class="notion-code-block"><div class="notion-code-header"><span class="notion-code-lang">${safeLang || 'code'}</span></div><pre><code>${escapedCode}</code></pre></div>`;
     const idx = codeBlocks.push(blockHtml) - 1;
-    return `@@NOTION_CODE_BLOCK_${idx}@@`;
+    return `\u0000NOTION_CODE_BLOCK_${idx}\u0000`;
   });
 
   // 2. Échappement anti-XSS préliminaire sur le reste du texte
@@ -292,18 +304,47 @@ export function renderNotionMarkdown(md: string): string {
   // 10. Listes numérotées
   html = html.replace(/^(\d+)\.\s+(.*$)/gim, '<li class="notion-numbered-item" value="$1">$2</li>');
 
-  // 11. Mise en valeur inline
+  // 11. Extraire les liens markdown [texte](url) AVANT le formatage inline pour ne pas corrompre *, _, ~ dans les URLs
+  const renderedLinks: string[] = [];
+  html = html.replace(/\[([^\]]+)\]\(([^)\s"<>]+)\)/gim, (full, label: string, rawUrl: string) => {
+    const trimmedUrl = rawUrl.trim();
+    // Rejeter toute URL contenant un jeton de bloc de code, protocol-relative //, ou schéma non autorisé
+    if (
+      trimmedUrl.includes('\u0000') ||
+      trimmedUrl.includes('@@NOTION_CODE_BLOCK_') ||
+      trimmedUrl.startsWith('//') ||
+      trimmedUrl.startsWith('/\\')
+    ) {
+      return full;
+    }
+    const isSafe =
+      /^https?:\/\//i.test(trimmedUrl) ||
+      /^mailto:/i.test(trimmedUrl) ||
+      /^\/(?!\/)/.test(trimmedUrl) ||
+      /^#/.test(trimmedUrl);
+    if (!isSafe) return full;
+
+    const safeHref = trimmedUrl.replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    const safeLabel = label
+      .replace(/\*\*(.*?)\*\*/gim, '<strong>$1</strong>')
+      .replace(/\*(.*?)\*/gim, '<em>$1</em>')
+      .replace(/~~(.*?)~~/gim, '<del>$1</del>')
+      .replace(/==(.*?)==/gim, '<mark class="notion-highlight">$1</mark>')
+      .replace(/`([^`]+)`/gim, '<code class="notion-inline-code">$1</code>');
+    const linkHtml = `<a href="${safeHref}" target="_blank" rel="noopener noreferrer" class="notion-link">${safeLabel}</a>`;
+    const idx = renderedLinks.push(linkHtml) - 1;
+    return `\u0000NOTION_LINK_${idx}\u0000`;
+  });
+
+  // 12. Mise en valeur inline
   html = html.replace(/\*\*(.*?)\*\*/gim, '<strong>$1</strong>');
   html = html.replace(/\*(.*?)\*/gim, '<em>$1</em>');
   html = html.replace(/~~(.*?)~~/gim, '<del>$1</del>');
   html = html.replace(/==(.*?)==/gim, '<mark class="notion-highlight">$1</mark>');
   html = html.replace(/`([^`]+)`/gim, '<code class="notion-inline-code">$1</code>');
 
-  // 12. Liens markdown [texte](url) sécurisés (https://, http://, mailto:, /, #)
-  html = html.replace(
-    /\[([^\]]+)\]\(((?:https?:\/\/|mailto:|\/|#)[^)\s"]+)\)/gim,
-    '<a href="$2" target="_blank" rel="noopener noreferrer" class="notion-link">$1</a>'
-  );
+  // Réinjecter les liens protégés
+  html = html.replace(/\u0000NOTION_LINK_(\d+)\u0000/g, (_, idxStr) => renderedLinks[Number(idxStr)] || '');
 
   // 13. Paragraphes et retours à la ligne (sans <br /> parasite après les blocs)
   html = html.replace(/\n\n+/g, '</p><p class="notion-p">');
@@ -311,7 +352,7 @@ export function renderNotionMarkdown(md: string): string {
   html = html.replace(/(<\/(?:h[1-4]|div|blockquote|li|table)>|<hr[^>]*>)(?:<br\s*\/?>)+/gi, '$1');
 
   // 14. Réinjecter les blocs de code intacts
-  html = html.replace(/@@NOTION_CODE_BLOCK_(\d+)@@(?:<br\s*\/?>)*/g, (_, idxStr) => {
+  html = html.replace(/\u0000NOTION_CODE_BLOCK_(\d+)\u0000(?:<br\s*\/?>)*/g, (_, idxStr) => {
     return codeBlocks[Number(idxStr)] || '';
   });
 

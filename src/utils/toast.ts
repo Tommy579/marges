@@ -1,3 +1,5 @@
+import { sanitizeSameOriginPath } from './url';
+
 /**
  * Notifications éphémères non bloquantes (remplacent `alert()`).
  * La zone est (re)créée à la demande : compatible avec les View Transitions d'Astro.
@@ -67,26 +69,29 @@ export function toastAlert(options: ToastAlertOptions): void {
   }
 
   if (options.url) {
-    const actionsEl = document.createElement('div');
-    actionsEl.className = 'toast-alert-actions';
+    const safeUrl = sanitizeSameOriginPath(options.url, '');
+    if (safeUrl) {
+      const actionsEl = document.createElement('div');
+      actionsEl.className = 'toast-alert-actions';
 
-    const link = document.createElement('a');
-    link.href = options.url;
-    link.className = 'toast-alert-link';
-    link.textContent = `${options.actionLabel || 'Consulter'} →`;
-    actionsEl.appendChild(link);
+      const link = document.createElement('a');
+      link.href = safeUrl;
+      link.className = 'toast-alert-link';
+      link.textContent = `${options.actionLabel || 'Consulter'} →`;
+      actionsEl.appendChild(link);
 
-    const dismiss = document.createElement('button');
-    dismiss.type = 'button';
-    dismiss.className = 'toast-alert-dismiss';
-    dismiss.textContent = 'Fermer';
-    dismiss.addEventListener('click', () => {
-      el.classList.add('is-leaving');
-      window.setTimeout(() => el.remove(), 220);
-    });
-    actionsEl.appendChild(dismiss);
+      const dismiss = document.createElement('button');
+      dismiss.type = 'button';
+      dismiss.className = 'toast-alert-dismiss';
+      dismiss.textContent = 'Fermer';
+      dismiss.addEventListener('click', () => {
+        el.classList.add('is-leaving');
+        window.setTimeout(() => el.remove(), 220);
+      });
+      actionsEl.appendChild(dismiss);
 
-    content.appendChild(actionsEl);
+      content.appendChild(actionsEl);
+    }
   }
 
   el.appendChild(content);

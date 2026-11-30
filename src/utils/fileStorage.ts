@@ -13,13 +13,21 @@ const STORE_NAME = 'files';
 
 export const COURSE_FILES_BUCKET = 'course-files';
 
-function openDocDatabase(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
-    if (typeof window === 'undefined' || !window.indexedDB) {
-      return reject(new Error('IndexedDB non disponible'));
-    }
+let cachedDbPromise: Promise<IDBDatabase> | null = null;
+let cachedIndexedDbRef: IDBFactory | null = null;
 
-    const request = indexedDB.open(DB_NAME, DB_VERSION);
+function openDocDatabase(): Promise<IDBDatabase> {
+  if (typeof window === 'undefined' || !window.indexedDB) {
+    return Promise.reject(new Error('IndexedDB non disponible'));
+  }
+
+  if (cachedDbPromise && cachedIndexedDbRef === window.indexedDB) {
+    return cachedDbPromise;
+  }
+
+  cachedIndexedDbRef = window.indexedDB;
+  cachedDbPromise = new Promise<IDBDatabase>((resolve, reject) => {
+    const request = window.indexedDB.open(DB_NAME, DB_VERSION);
 
     request.onupgradeneeded = (event) => {
       const db = (event.target as IDBOpenDBRequest).result;
@@ -28,9 +36,46 @@ function openDocDatabase(): Promise<IDBDatabase> {
       }
     };
 
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      const db = request.result;
+      const reset = () => {
+        cachedDbPromise = null;
+      };
+      if ('onclose' in db) db.onclose = reset;
+      if ('onversionchange' in db) {
+        db.onversionchange = () => {
+          try { db.close(); } catch {}
+          reset();
+        };
+      }
+      resolve(db);
+    };
+    request.onerror = () => {
+      cachedDbPromise = null;
+      reject(request.error);
+    };
   });
+
+  return cachedDbPromise;
+}
+
+/**
+ * Vide intégralement la base IndexedDB locale (appelé à la déconnexion / réinitialisation).
+ */
+export async function clearLocalDocumentDatabase(): Promise<void> {
+  if (typeof window === 'undefined' || !window.indexedDB) return;
+  try {
+    const db = await openDocDatabase();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      const store = tx.objectStore(STORE_NAME);
+      const req = store.clear();
+      req.onsuccess = () => resolve();
+      req.onerror = () => reject(req.error);
+    });
+  } catch (err) {
+    console.warn('[DocStorage] Erreur vidage IndexedDB:', err);
+  }
 }
 
 /**
@@ -38,15 +83,20 @@ function openDocDatabase(): Promise<IDBDatabase> {
  * supprime les accents, remplace les espaces et caractères spéciaux par des underscores,
  * préserve l'extension et évite les doubles séparateurs.
  */
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export function sanitizeStorageSegment(segment: string): string {
   if (!segment) return '';
-  return segment
+  const cleaned = segment
     .trim()
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '') // suppression des diacritiques
     .replace(/[^a-zA-Z0-9._-]/g, '_') // caractères sûrs uniquement
+    .replace(/\.{2,}/g, '_') // empêche toute traversée '..'
     .replace(/_+/g, '_') // contraction des underscores consécutifs
-    .replace(/^_+|_+$/g, ''); // retrait des underscores aux extrémités
+    .replace(/^[._]+|[._]+$/g, ''); // retrait des points/underscores aux extrémités
+  if (!cleaned || cleaned === '.' || cleaned === '..') return '';
+  return cleaned;
 }
 
 /**
@@ -59,7 +109,7 @@ export function buildStoragePath(
   folder?: string,
   fileName?: string
 ): string {
-  if (!userId) return '';
+  if (!userId || !UUID_RE.test(userId)) return '';
   const cleanSubject = subject && subject !== 'Général' && subject !== 'Cours' ? sanitizeStorageSegment(subject) : '';
   const cleanFolder =
     folder &&
@@ -89,8 +139,9 @@ export function getCandidateStoragePaths(
   folder?: string,
   fileName?: string
 ): string[] {
-  if (!userId || !fileName) return [];
+  if (!userId || !UUID_RE.test(userId) || !fileName) return [];
   const cleanFile = sanitizeStorageSegment(fileName);
+  if (!cleanFile) return [];
   const cleanSubject = subject && subject !== 'Général' && subject !== 'Cours' ? sanitizeStorageSegment(subject) : '';
   const cleanFolder =
     folder &&
@@ -362,8 +413,8 @@ export async function saveDocumentFile(
     console.warn('[DocStorage] Erreur saveDocumentFile dans IndexedDB:', err);
   }
 
-  // 2. Synchronisation automatique vers Supabase Storage
-  if (userId) {
+  // 2. Synchronisation automatique vers Supabase Storage uniquement si une session active correspond
+  if (userId && user?.id && user.id === userId) {
     const storagePath = buildStoragePath(userId, cleanSubject, cleanFolder, fileName);
     if (storagePath) {
       uploadDocumentToSupabaseStorage(storagePath, blobOrFile).catch((e) =>
@@ -453,38 +504,50 @@ export async function findDocumentBlob(
   folder: string,
   fileName: string
 ): Promise<Blob | null> {
-  const cleanUser = userId || 'anon';
+  const normalizedUser = (userId || '').trim().toLowerCase();
+  const hasScopedUser = Boolean(normalizedUser);
   const cleanSubject = subject.trim();
   const cleanFolder = folder.trim();
   const cleanFile = fileName.trim();
   const sanitizedFile = sanitizeStorageSegment(cleanFile);
 
-  const candidateKeys = [
-    `doc:${cleanUser}:${cleanSubject}:${cleanFolder}:${cleanFile}`,
-    `doc:${cleanUser}:${cleanSubject}:${cleanFile}`,
-    `doc:${cleanUser}:${cleanFile}`,
-    `doc::${cleanSubject}:${cleanFolder}:${cleanFile}`,
-    `doc::${cleanFile}`,
-    `doc:${cleanSubject}:${cleanFolder}:${cleanFile}`,
-    `doc:${cleanSubject}:${cleanFile}`,
-    `doc:${cleanFile}`,
-    `${cleanSubject}/${cleanFolder}/${cleanFile}`,
-    `${cleanSubject}/${cleanFile}`,
-    cleanFile,
-    sanitizedFile,
-  ];
+  const candidateKeys = hasScopedUser
+    ? [
+        `doc:${normalizedUser}:${cleanSubject}:${cleanFolder}:${cleanFile}`,
+        `doc:${normalizedUser}:${cleanSubject}:${cleanFile}`,
+        `doc:${normalizedUser}:${cleanFile}`,
+      ]
+    : [
+        `doc::${cleanSubject}:${cleanFolder}:${cleanFile}`,
+        `doc::${cleanFile}`,
+        `doc:${cleanSubject}:${cleanFolder}:${cleanFile}`,
+        `doc:${cleanSubject}:${cleanFile}`,
+        `doc:${cleanFile}`,
+        `${cleanSubject}/${cleanFolder}/${cleanFile}`,
+        `${cleanSubject}/${cleanFile}`,
+        cleanFile,
+        sanitizedFile,
+      ];
 
   for (const k of candidateKeys) {
     const blob = await getDocumentBlob(k);
     if (blob) return blob;
   }
 
-  // Fallback : parcourir les clés d'IndexedDB pour trouver toute clé se terminant par le nom du fichier
+  // Fallback isolé par compte : ne jamais retourner un fichier appartenant à un autre userId
   try {
     const entries = await getAllLocalDocumentEntries();
     const targetLower = cleanFile.toLowerCase();
     const targetSanitizedLower = sanitizedFile.toLowerCase();
     for (const entry of entries) {
+      const parsed = parseDocKey(entry.key);
+      const entryUser = (parsed?.userId || '').toLowerCase();
+      if (hasScopedUser) {
+        if (entryUser !== normalizedUser) continue;
+      } else if (entryUser) {
+        continue;
+      }
+
       const k = entry.key.toLowerCase();
       const blobName = ((entry.blob as any)?.name || '').toLowerCase();
       if (
@@ -528,8 +591,10 @@ export async function fetchAndCacheDocumentBlob(
     );
     if (matchCourse) {
       const blob = dataUrlToBlob(matchCourse.body_md);
-      await saveDocumentFile(blob, { userId, subject, folder, fileName });
-      return blob;
+      if (blob) {
+        await saveDocumentFile(blob, { userId, subject, folder, fileName });
+        return blob;
+      }
     }
   } catch {}
 
@@ -712,11 +777,13 @@ export interface SyncableFile {
 export function selectSyncableFiles(
   entries: Array<{ key: string; blob: Blob }>,
   fileToCourseMeta: Map<string, { subject: string; folder: string }>,
-  knownSubjects?: Set<string>
+  knownSubjects?: Set<string>,
+  userId?: string
 ): { files: SyncableFile[]; orphans: string[] } {
   const subjects = knownSubjects && knownSubjects.size > 0
     ? new Set(Array.from(knownSubjects).map((s) => s.toLowerCase()))
     : null;
+  const scopedUser = userId ? userId.trim().toLowerCase() : null;
 
   const isKnownSubject = (value?: string) => {
     if (!value) return false;
@@ -733,6 +800,12 @@ export function selectSyncableFiles(
   for (const entry of entries) {
     const parsed = parseDocKey(entry.key);
     if (!parsed || !parsed.fileName || !parsed.fileName.includes('.')) continue;
+
+    // Isolation stricte par compte lorsque userId est fourni
+    if (scopedUser) {
+      const entryUser = (parsed.userId || '').toLowerCase();
+      if (entryUser !== scopedUser) continue;
+    }
 
     const originalName = (entry.blob as any).name || parsed.fileName;
     const lowerName = originalName.toLowerCase();
@@ -816,7 +889,8 @@ export async function syncLocalFilesToSupabaseStorage(
   const { files: uniqueFiles, orphans } = selectSyncableFiles(
     entries,
     fileToCourseMeta,
-    new Set(userCourses.map((c) => c.title).filter(Boolean))
+    new Set(userCourses.map((c) => c.title).filter(Boolean)),
+    userId
   );
   const totalCount = uniqueFiles.length;
   let syncedCount = 0;
@@ -868,18 +942,40 @@ export async function syncLocalFilesToSupabaseStorage(
   return { syncedCount, alreadyCount, totalCount, errors };
 }
 
+const UNSAFE_BLOB_MIMES = new Set([
+  'text/html',
+  'application/xhtml+xml',
+  'image/svg+xml',
+  'text/javascript',
+  'application/javascript',
+  'application/x-javascript',
+  'text/xml',
+  'application/xml',
+]);
+
 /**
- * Convertit un DataURL base64 (ex: data:application/pdf;base64,...) en un Blob natif.
+ * Convertit un DataURL base64 (ex: data:application/pdf;base64,...) en un Blob natif sûr.
+ * Neutralise les types MIME exécutables (HTML/SVG/JS) et retourne null si le format est invalide.
  */
-export function dataUrlToBlob(dataUrl: string): Blob {
-  const arr = dataUrl.split(',');
-  const mimeMatch = arr[0].match(/:(.*?);/);
-  const mime = mimeMatch ? mimeMatch[1] : 'application/octet-stream';
-  const bstr = atob(arr[1]);
-  let n = bstr.length;
-  const u8arr = new Uint8Array(n);
-  while (n--) {
-    u8arr[n] = bstr.charCodeAt(n);
+export function dataUrlToBlob(dataUrl: string): Blob | null {
+  if (typeof dataUrl !== 'string') return null;
+  const match = dataUrl.match(/^data:([^;,]+)?;base64,([A-Za-z0-9+/=\s]+)$/);
+  if (!match) return null;
+
+  const rawMime = (match[1] || 'application/octet-stream').trim().toLowerCase();
+  const safeMime = UNSAFE_BLOB_MIMES.has(rawMime) ? 'application/octet-stream' : rawMime;
+  const b64 = match[2].replace(/\s+/g, '');
+  if (!b64 || b64.length % 4 === 1) return null;
+
+  try {
+    const bstr = atob(b64);
+    let n = bstr.length;
+    const u8arr = new Uint8Array(n);
+    while (n--) {
+      u8arr[n] = bstr.charCodeAt(n);
+    }
+    return new Blob([u8arr], { type: safeMime });
+  } catch {
+    return null;
   }
-  return new Blob([u8arr], { type: mime });
 }

@@ -2,10 +2,12 @@
  * Génère l'image de partage par défaut (public/og-default.png, 1200×630).
  * Usage : node scripts/generate-og.mjs
  */
+import fs from 'node:fs';
+import path from 'node:path';
 import sharp from 'sharp';
 import { fileURLToPath } from 'node:url';
 
-const out = fileURLToPath(new URL('../public/og-default.png', import.meta.url));
+const defaultOut = fileURLToPath(new URL('../public/og-default.png', import.meta.url));
 
 const svg = `
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
@@ -23,15 +25,20 @@ const svg = `
         font-size="22" letter-spacing="5">ESSAIS · QUESTIONS · DIALOGUES · NOTES</text>
 </svg>`;
 
-async function generateOg() {
-  try {
-    fs.mkdirSync(path.dirname(out), { recursive: true });
-    await sharp(Buffer.from(svg)).png({ compressionLevel: 9 }).toFile(out);
-    console.log(`✓ ${out}`);
-  } catch (err) {
-    console.error('Erreur lors de la génération de l\'image OG :', err);
-    process.exit(1);
-  }
+export async function generateOg(outPath = defaultOut) {
+  fs.mkdirSync(path.dirname(outPath), { recursive: true });
+  await sharp(Buffer.from(svg)).png({ compressionLevel: 9 }).toFile(outPath);
+  return outPath;
 }
 
-generateOg();
+const isDirectRun =
+  process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+
+if (isDirectRun) {
+  generateOg()
+    .then((outPath) => console.log(`✓ ${outPath}`))
+    .catch((err) => {
+      console.error("Erreur lors de la génération de l'image OG :", err);
+      process.exit(1);
+    });
+}

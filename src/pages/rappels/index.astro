@@ -239,6 +239,7 @@ const serializedCourses = subjects.map((s) => ({
   } from '../../utils/supabase';
   import { toast } from '../../utils/toast';
   import { esc } from '../../utils/escape';
+  import { sanitizeSameOriginPath } from '../../utils/url';
 
   interface SuggestionItem {
     type: 'philo' | 'cours';
@@ -545,6 +546,7 @@ const serializedCourses = subjects.map((s) => ({
           const timeStr = date.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
           const dateStr = date.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
           const isPhilo = item.type === 'philo';
+          const safeUrl = sanitizeSameOriginPath(item.url);
 
           return `
           <li class="history-item">
@@ -556,9 +558,9 @@ const serializedCourses = subjects.map((s) => ({
               <span class="history-badge ${isPhilo ? 'badge-philo' : 'badge-cours'}">
                 ${isPhilo ? 'Philo' : 'Cours'}
               </span>
-              <a href="${esc(item.url)}" class="history-link">${esc(item.title)}</a>
+              <a href="${esc(safeUrl)}" class="history-link">${esc(item.title)}</a>
             </div>
-            <a href="${esc(item.url)}" class="meta config-shortcut">Consulter →</a>
+            <a href="${esc(safeUrl)}" class="meta config-shortcut">Consulter →</a>
           </li>
         `;
         })

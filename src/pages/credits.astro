@@ -1,6 +1,7 @@
 ---
 import { url } from '../utils/url';
 const target = url('/mentions-legales/');
+const canonicalUrl = Astro.site ? new URL(target, Astro.site).href : target;
 ---
 
 <!doctype html>
@@ -8,7 +9,7 @@ const target = url('/mentions-legales/');
   <head>
     <meta charset="utf-8" />
     <meta http-equiv="refresh" content={`0;url=${target}`} />
-    <link rel="canonical" href={target} />
+    <link rel="canonical" href={canonicalUrl} />
     <title>Redirection — Mentions légales &amp; Crédits</title>
   </head>
   <body>
