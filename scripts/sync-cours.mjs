@@ -21,14 +21,22 @@ function copyRecursive(src, dest) {
     } else {
       let shouldCopy = true;
       if (fs.existsSync(d)) {
-        const destStat = fs.statSync(d);
-        if (destStat.mtimeMs >= stat.mtimeMs && destStat.size === stat.size) {
-          shouldCopy = false;
+        try {
+          const destStat = fs.statSync(d);
+          if (destStat.mtimeMs >= stat.mtimeMs && destStat.size === stat.size) {
+            shouldCopy = false;
+          }
+        } catch {
+          // Si erreur de stat sur la cible, on force la copie
         }
       }
       if (shouldCopy) {
-        fs.copyFileSync(s, d);
-        count++;
+        try {
+          fs.copyFileSync(s, d);
+          count++;
+        } catch (err) {
+          console.error(`⚠️ Erreur lors de la copie de ${item} :`, err.message);
+        }
       }
     }
   }

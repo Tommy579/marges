@@ -20,9 +20,14 @@ const APP_ICON_FG = '#ffffff';
 
 async function generate() {
   console.log('Génération des icônes pour PWA et mobile...');
+  fs.mkdirSync(publicDir, { recursive: true });
 
   // 1. favicon-32x32.png (fallback navigateur avec coins arrondis comme le SVG d'origine)
-  const faviconSvg = fs.readFileSync(path.join(publicDir, 'favicon.svg'), 'utf8');
+  const faviconSvgPath = path.join(publicDir, 'favicon.svg');
+  const faviconSvg = fs.existsSync(faviconSvgPath)
+    ? fs.readFileSync(faviconSvgPath, 'utf8')
+    : `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32"><rect width="32" height="32" fill="#121214"/><text x="16" y="22" text-anchor="middle" font-family="Georgia, serif" font-style="italic" font-weight="700" font-size="20" fill="#ffffff">M</text></svg>`;
+
   await sharp(Buffer.from(faviconSvg))
     .resize(32, 32)
     .png({ compressionLevel: 9 })

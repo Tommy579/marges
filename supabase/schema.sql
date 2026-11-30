@@ -47,7 +47,9 @@ create table if not exists public.reminders (
 
 create index if not exists courses_user_id_idx on public.courses (user_id);
 create index if not exists schedule_events_user_id_idx on public.schedule_events (user_id);
+create index if not exists schedule_events_user_day_idx on public.schedule_events (user_id, day_of_week);
 create index if not exists reminders_user_id_idx on public.reminders (user_id);
+create index if not exists reminders_user_enabled_idx on public.reminders (user_id, enabled);
 
 -- =====================================================================
 -- 2. PROFIL CRÉÉ AUTOMATIQUEMENT À CHAQUE NOUVEAU COMPTE

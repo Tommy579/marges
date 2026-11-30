@@ -2760,7 +2760,7 @@ const subjectsList = subjects.map((s) => ({
     const handleOpenAiClick = () => openAiModal();
     const handleCloseAiModalClick = () => modalAiDraft?.close();
     const handleModalAiClick = (e: MouseEvent) => {
-      if (e.target === modalAiDraft) modalAiDraft.close();
+      if (modalAiDraft && e.target === modalAiDraft) modalAiDraft.close();
     };
 
     btnOpenAiDraft?.addEventListener('click', handleOpenAiClick);

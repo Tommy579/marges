@@ -23,5 +23,15 @@ const svg = `
         font-size="22" letter-spacing="5">ESSAIS · QUESTIONS · DIALOGUES · NOTES</text>
 </svg>`;
 
-await sharp(Buffer.from(svg)).png({ compressionLevel: 9 }).toFile(out);
-console.log(`✓ ${out}`);
+async function generateOg() {
+  try {
+    fs.mkdirSync(path.dirname(out), { recursive: true });
+    await sharp(Buffer.from(svg)).png({ compressionLevel: 9 }).toFile(out);
+    console.log(`✓ ${out}`);
+  } catch (err) {
+    console.error('Erreur lors de la génération de l\'image OG :', err);
+    process.exit(1);
+  }
+}
+
+generateOg();
