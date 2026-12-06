@@ -8,16 +8,81 @@
 @import '@fontsource-variable/inter/index.css';
 
 :root {
+  /* ==================================================================
+     Jetons de thème — valeurs SOMBRES par défaut.
+     Le mode clair est défini plus bas via `[data-theme='light']` et
+     `prefers-color-scheme: light`. Aucune couleur codée en dur ne doit
+     subsister dans les règles : tout passe par ces variables.
+     ================================================================== */
+
+  /* ---- Encre & surfaces ---- */
   --c-bg: #14120f;
   --c-ink: #f4efe6;
   --c-muted: #a89e90;
   --c-line: rgb(244 239 230 / 0.13);
   --c-line-strong: rgb(244 239 230 / 0.26);
+
+  /* ---- Accent (terracotta) ---- */
   --c-accent: #d8734f;
   --c-accent-soft: rgb(216 115 79 / 0.16);
+  --c-accent-line: rgb(216 115 79 / 0.42);
+  --c-accent-hover: #e2825c;
+  --c-on-accent: #fffdf9;
+
+  /* ---- Sémantique ---- */
   --c-green: #4bbf73;
   --c-amber: #e3b341;
   --c-red: #e05a4f;
+  --c-danger-ink: #ffd9d4;
+  --c-danger-soft: rgb(224 90 79 / 0.18);
+  --c-danger-line: rgb(224 90 79 / 0.45);
+
+  /* ---- Décor scénique ---- */
+  --c-scene-bg: #0b0a09;
+  --c-scene-dim: #070605;
+  --c-scene-dim-opacity: 0.42;
+  --c-glow-warm: rgb(255 210 170 / 0.06);
+  --c-glow-dark: rgb(0 0 0 / 0.55);
+
+  /* ---- Chrome : barre supérieure, dock, fenêtres ---- */
+  --c-chrome-a: rgb(14 12 10 / 0.94);
+  --c-chrome-b: rgb(14 12 10 / 0.72);
+  --c-win-a: rgb(40 35 30 / 0.96);
+  --c-win-b: rgb(22 19 16 / 0.95);
+  --c-win-c: rgb(20 17 14 / 0.94);
+  --c-win-focus-a: rgb(46 40 34 / 0.975);
+  --c-win-focus-b: rgb(25 22 18 / 0.97);
+  --c-win-focus-c: rgb(22 19 16 / 0.965);
+  --c-bar-a: rgb(255 253 249 / 0.06);
+  --c-bar-b: rgb(255 253 249 / 0.015);
+  --c-rim-light: rgb(255 253 249 / 0.34);
+  --c-rim-light-strong: rgb(255 253 249 / 0.44);
+  --c-rim-light-soft: rgb(255 253 249 / 0.14);
+  --c-tip-bg: rgb(20 18 15 / 0.96);
+  --c-zen-a: rgb(44 38 33 / 0.94);
+  --c-zen-b: rgb(24 21 18 / 0.94);
+  --c-zen-hover-a: rgb(54 47 41 / 0.96);
+  --c-zen-hover-b: rgb(30 26 22 / 0.96);
+
+  /* ---- Survols, puits et contrôles ---- */
+  --c-hover: rgb(255 253 249 / 0.05);
+  --c-hover-strong: rgb(255 253 249 / 0.1);
+  --c-seg-active: rgb(255 253 249 / 0.12);
+  --c-chip-bg: rgb(255 253 249 / 0.04);
+  --c-well: rgb(0 0 0 / 0.24);
+  --c-well-strong: rgb(0 0 0 / 0.28);
+  --c-well-focus: rgb(0 0 0 / 0.4);
+  --c-track: rgb(244 239 230 / 0.18);
+  --c-track-soft: rgb(244 239 230 / 0.12);
+  --c-ring-bg: rgb(244 239 230 / 0.1);
+  --c-line-hover: rgb(244 239 230 / 0.38);
+  --c-kbd-bg: rgb(255 253 249 / 0.08);
+  --c-quote-bg: rgb(255 253 249 / 0.03);
+  --c-placeholder: rgb(168 158 144 / 0.7);
+  --c-thumb-line: rgb(0 0 0 / 0.4);
+  --c-thumb-shadow: 0 1px 3px rgb(0 0 0 / 0.5);
+  --c-glyph: rgb(20 18 15 / 0.72);
+
   /* Liquid Glass : le verre porte le chrome, jamais le contenu.
      Les alpha restent élevés (0.9+) pour que deux fenêtres superposées
      restent parfaitement lisibles — le flou ne sert qu'à adoucir le
@@ -39,10 +104,10 @@
 
   /* Ombre portée profonde : sépare nettement les plans lorsqu'une fenêtre
      chevauche une autre (le liseré clair du haut est le « rim light »). */
-  --sh-win: 0 1px 0 rgb(255 253 249 / 0.1) inset, 0 0 0 1px rgb(0 0 0 / 0.35),
+  --sh-win: 0 1px 0 var(--c-rim-light-soft) inset, 0 0 0 1px rgb(0 0 0 / 0.35),
     0 40px 80px -20px rgb(0 0 0 / 0.85), 0 16px 32px -12px rgb(0 0 0 / 0.6),
     0 2px 6px -1px rgb(0 0 0 / 0.5);
-  --sh-win-focused: 0 1px 0 rgb(255 253 249 / 0.14) inset, 0 0 0 1px rgb(0 0 0 / 0.4),
+  --sh-win-focused: 0 1px 0 var(--c-rim-light-soft) inset, 0 0 0 1px var(--c-well-focus),
     0 52px 100px -22px rgb(0 0 0 / 0.92), 0 20px 40px -14px rgb(0 0 0 / 0.65),
     0 2px 6px -1px rgb(0 0 0 / 0.5);
   --sh-float: 0 6px 18px -6px rgb(0 0 0 / 0.5);
@@ -66,7 +131,185 @@
   --font-text: var(--f-serif);
   --font-ui: var(--f-ui);
   --font-mono: var(--f-mono);
-  --r-sm: 6px;
+}
+
+/* ==========================================================================
+   MODE CLAIR — Archétype éditorial « Crème & Terracotta »
+   Mêmes jetons, valeurs claires : papier crème, encre chaude, verre laiteux.
+   Activé par `[data-theme='light']` (choix manuel) ou par le système.
+   ========================================================================== */
+
+:root[data-theme='light'] {
+  color-scheme: light;
+
+  /* ---- Encre & surfaces ---- */
+  --c-bg: #faf6f0;
+  --c-ink: #1f1d1a;
+  --c-muted: #6b635b;
+  --c-line: rgb(31 29 26 / 0.12);
+  --c-line-strong: rgb(31 29 26 / 0.24);
+
+  /* ---- Accent (terracotta plus dense pour rester lisible sur crème) ---- */
+  --c-accent: #bd4a33;
+  --c-accent-soft: rgb(189 74 51 / 0.12);
+  --c-accent-line: rgb(189 74 51 / 0.4);
+  --c-accent-hover: #a83d26;
+  --c-on-accent: #fffdf9;
+
+  /* ---- Sémantique ---- */
+  --c-green: #2a7d4c;
+  --c-amber: #8f6415;
+  --c-red: #c0392b;
+  --c-danger-ink: #8f2418;
+  --c-danger-soft: rgb(192 57 43 / 0.1);
+  --c-danger-line: rgb(192 57 43 / 0.38);
+
+  /* ---- Décor scénique : papier chaud, voile très léger ---- */
+  --c-scene-bg: #f2ece2;
+  --c-scene-dim: #e6ddcf;
+  --c-scene-dim-opacity: 0.3;
+  --c-glow-warm: rgb(255 255 255 / 0.55);
+  --c-glow-dark: rgb(120 100 80 / 0.12);
+
+  /* ---- Chrome : verre laiteux ---- */
+  --c-chrome-a: rgb(250 246 240 / 0.94);
+  --c-chrome-b: rgb(250 246 240 / 0.72);
+  --c-win-a: rgb(255 253 249 / 0.97);
+  --c-win-b: rgb(252 248 242 / 0.96);
+  --c-win-c: rgb(250 246 240 / 0.95);
+  --c-win-focus-a: rgb(255 255 253 / 0.985);
+  --c-win-focus-b: rgb(254 251 246 / 0.98);
+  --c-win-focus-c: rgb(252 249 244 / 0.975);
+  --c-bar-a: rgb(31 29 26 / 0.05);
+  --c-bar-b: rgb(31 29 26 / 0.015);
+  --c-rim-light: rgb(255 255 255 / 0.9);
+  --c-rim-light-strong: rgb(255 255 255 / 1);
+  --c-rim-light-soft: rgb(255 255 255 / 0.6);
+  --c-tip-bg: rgb(255 253 249 / 0.98);
+  --c-zen-a: rgb(255 253 249 / 0.96);
+  --c-zen-b: rgb(250 246 240 / 0.96);
+  --c-zen-hover-a: rgb(255 255 253 / 0.98);
+  --c-zen-hover-b: rgb(252 248 242 / 0.98);
+
+  /* ---- Survols, puits et contrôles ---- */
+  --c-hover: rgb(31 29 26 / 0.05);
+  --c-hover-strong: rgb(31 29 26 / 0.09);
+  --c-seg-active: rgb(31 29 26 / 0.1);
+  --c-chip-bg: rgb(31 29 26 / 0.035);
+  --c-well: rgb(31 29 26 / 0.05);
+  --c-well-strong: rgb(31 29 26 / 0.07);
+  --c-well-focus: rgb(31 29 26 / 0.1);
+  --c-track: rgb(31 29 26 / 0.16);
+  --c-track-soft: rgb(31 29 26 / 0.1);
+  --c-ring-bg: rgb(31 29 26 / 0.1);
+  --c-line-hover: rgb(31 29 26 / 0.32);
+  --c-kbd-bg: rgb(31 29 26 / 0.06);
+  --c-quote-bg: rgb(31 29 26 / 0.03);
+  --c-placeholder: rgb(107 99 91 / 0.75);
+  --c-thumb-line: rgb(31 29 26 / 0.25);
+  --c-thumb-shadow: 0 1px 3px rgb(31 29 26 / 0.25);
+  --c-glyph: rgb(20 18 15 / 0.72);
+
+  --c-glass: rgb(255 253 249 / 0.9);
+  --c-glass-hi: rgb(255 255 253 / 0.94);
+  --c-surface: rgb(255 253 249 / 0.97);
+  --c-rim: rgb(31 29 26 / 0.12);
+  --c-rim-strong: rgb(31 29 26 / 0.2);
+  --c-raise: rgb(31 29 26 / 0.04);
+
+  /* Ombres douces et chaudes : sur papier, on sépare les plans par
+     une ombre diffuse plutôt que par un contraste de noirceur. */
+  --sh-win: 0 1px 0 var(--c-rim-light) inset, 0 0 0 1px rgb(31 29 26 / 0.08),
+    0 24px 48px -18px rgb(60 45 30 / 0.22), 0 10px 20px -10px rgb(60 45 30 / 0.14),
+    0 2px 6px -1px rgb(60 45 30 / 0.1);
+  --sh-win-focused: 0 1px 0 var(--c-rim-light-strong) inset, 0 0 0 1px rgb(31 29 26 / 0.1),
+    0 32px 64px -20px rgb(60 45 30 / 0.28), 0 14px 28px -12px rgb(60 45 30 / 0.18),
+    0 2px 6px -1px rgb(60 45 30 / 0.12);
+  --sh-float: 0 6px 18px -6px rgb(60 45 30 / 0.18);
+}
+
+/* Suivi du système quand aucun choix manuel n'est enregistré. */
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme='dark']) {
+    color-scheme: light;
+
+    --c-bg: #faf6f0;
+    --c-ink: #1f1d1a;
+    --c-muted: #6b635b;
+    --c-line: rgb(31 29 26 / 0.12);
+    --c-line-strong: rgb(31 29 26 / 0.24);
+
+    --c-accent: #bd4a33;
+    --c-accent-soft: rgb(189 74 51 / 0.12);
+    --c-accent-line: rgb(189 74 51 / 0.4);
+    --c-accent-hover: #a83d26;
+    --c-on-accent: #fffdf9;
+
+    --c-green: #2a7d4c;
+    --c-amber: #8f6415;
+    --c-red: #c0392b;
+    --c-danger-ink: #8f2418;
+    --c-danger-soft: rgb(192 57 43 / 0.1);
+    --c-danger-line: rgb(192 57 43 / 0.38);
+
+    --c-scene-bg: #f2ece2;
+    --c-scene-dim: #e6ddcf;
+    --c-scene-dim-opacity: 0.3;
+    --c-glow-warm: rgb(255 255 255 / 0.55);
+    --c-glow-dark: rgb(120 100 80 / 0.12);
+
+    --c-chrome-a: rgb(250 246 240 / 0.94);
+    --c-chrome-b: rgb(250 246 240 / 0.72);
+    --c-win-a: rgb(255 253 249 / 0.97);
+    --c-win-b: rgb(252 248 242 / 0.96);
+    --c-win-c: rgb(250 246 240 / 0.95);
+    --c-win-focus-a: rgb(255 255 253 / 0.985);
+    --c-win-focus-b: rgb(254 251 246 / 0.98);
+    --c-win-focus-c: rgb(252 249 244 / 0.975);
+    --c-bar-a: rgb(31 29 26 / 0.05);
+    --c-bar-b: rgb(31 29 26 / 0.015);
+    --c-rim-light: rgb(255 255 255 / 0.9);
+    --c-rim-light-strong: rgb(255 255 255 / 1);
+    --c-rim-light-soft: rgb(255 255 255 / 0.6);
+    --c-tip-bg: rgb(255 253 249 / 0.98);
+    --c-zen-a: rgb(255 253 249 / 0.96);
+    --c-zen-b: rgb(250 246 240 / 0.96);
+    --c-zen-hover-a: rgb(255 255 253 / 0.98);
+    --c-zen-hover-b: rgb(252 248 242 / 0.98);
+
+    --c-hover: rgb(31 29 26 / 0.05);
+    --c-hover-strong: rgb(31 29 26 / 0.09);
+    --c-seg-active: rgb(31 29 26 / 0.1);
+    --c-chip-bg: rgb(31 29 26 / 0.035);
+    --c-well: rgb(31 29 26 / 0.05);
+    --c-well-strong: rgb(31 29 26 / 0.07);
+    --c-well-focus: rgb(31 29 26 / 0.1);
+    --c-track: rgb(31 29 26 / 0.16);
+    --c-track-soft: rgb(31 29 26 / 0.1);
+    --c-ring-bg: rgb(31 29 26 / 0.1);
+    --c-line-hover: rgb(31 29 26 / 0.32);
+    --c-kbd-bg: rgb(31 29 26 / 0.06);
+    --c-quote-bg: rgb(31 29 26 / 0.03);
+    --c-placeholder: rgb(107 99 91 / 0.75);
+    --c-thumb-line: rgb(31 29 26 / 0.25);
+    --c-thumb-shadow: 0 1px 3px rgb(31 29 26 / 0.25);
+    --c-glyph: rgb(20 18 15 / 0.72);
+
+    --c-glass: rgb(255 253 249 / 0.9);
+    --c-glass-hi: rgb(255 255 253 / 0.94);
+    --c-surface: rgb(255 253 249 / 0.97);
+    --c-rim: rgb(31 29 26 / 0.12);
+    --c-rim-strong: rgb(31 29 26 / 0.2);
+    --c-raise: rgb(31 29 26 / 0.04);
+
+    --sh-win: 0 1px 0 var(--c-rim-light) inset, 0 0 0 1px rgb(31 29 26 / 0.08),
+      0 24px 48px -18px rgb(60 45 30 / 0.22), 0 10px 20px -10px rgb(60 45 30 / 0.14),
+      0 2px 6px -1px rgb(60 45 30 / 0.1);
+    --sh-win-focused: 0 1px 0 var(--c-rim-light-strong) inset, 0 0 0 1px rgb(31 29 26 / 0.1),
+      0 32px 64px -20px rgb(60 45 30 / 0.28), 0 14px 28px -12px rgb(60 45 30 / 0.18),
+      0 2px 6px -1px rgb(60 45 30 / 0.12);
+    --sh-float: 0 6px 18px -6px rgb(60 45 30 / 0.18);
+  }
 }
 
 *,
@@ -78,8 +321,8 @@
 html.conc-root {
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
-  color-scheme: dark;
-  background: #0b0a09;
+  color-scheme: light dark;
+  background: var(--c-scene-bg);
   overflow: hidden;
   height: 100%;
 }
@@ -90,7 +333,7 @@ body.conc-body {
   overflow: hidden;
   font-family: var(--f-ui);
   color: var(--c-ink);
-  background: #0b0a09;
+  background: var(--c-scene-bg);
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }
@@ -111,7 +354,7 @@ body.conc-resizing {
   z-index: 999;
   padding: 0.5rem 0.9rem;
   background: var(--c-ink);
-  color: #14120f;
+  color: var(--c-bg);
   border-radius: var(--r-sm);
   font-size: 0.85rem;
   text-decoration: none;
@@ -134,7 +377,7 @@ body.conc-resizing {
   inset: 0;
   z-index: 0;
   overflow: hidden;
-  background: #0b0a09;
+  background: var(--c-scene-bg);
   pointer-events: none;
 }
 
@@ -174,8 +417,8 @@ body.conc-resizing {
 .conc-scene__dim {
   position: absolute;
   inset: 0;
-  background: #070605;
-  opacity: 0.42;
+  background: var(--c-scene-dim);
+  opacity: var(--c-scene-dim-opacity);
   transition: opacity 0.35s var(--ease);
 }
 
@@ -192,6 +435,18 @@ body.conc-resizing {
 .conc-scene__grain[hidden] {
   display: none;
 }
+/* Sur papier, le grain doit rester une texture discrète : `overlay` sur fond
+   clair salit le crème, on passe donc en `multiply` très léger. */
+:root[data-theme='light'] .conc-scene__grain {
+  opacity: 0.12;
+  mix-blend-mode: multiply;
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme='dark']) .conc-scene__grain {
+    opacity: 0.12;
+    mix-blend-mode: multiply;
+  }
+}
 @keyframes conc-grain {
   0% { transform: translate3d(0, 0, 0); }
   25% { transform: translate3d(-3%, 2%, 0); }
@@ -204,8 +459,8 @@ body.conc-resizing {
   position: absolute;
   inset: 0;
   background:
-    radial-gradient(120% 80% at 50% -10%, rgb(255 210 170 / 0.06), transparent 60%),
-    radial-gradient(90% 60% at 50% 115%, rgb(0 0 0 / 0.55), transparent 70%);
+    radial-gradient(120% 80% at 50% -10%, var(--c-glow-warm), transparent 60%),
+    radial-gradient(90% 60% at 50% 115%, var(--c-glow-dark), transparent 70%);
   pointer-events: none;
 }
 
@@ -220,7 +475,7 @@ body.conc-resizing {
   justify-content: space-between;
   gap: 1rem;
   padding: 0 clamp(0.75rem, 0.5rem + 1vw, 1.5rem);
-  background: linear-gradient(to bottom, rgb(14 12 10 / 0.94), rgb(14 12 10 / 0.72));
+  background: linear-gradient(to bottom, var(--c-chrome-a), var(--c-chrome-b));
   border-bottom: 1px solid var(--c-line);
   backdrop-filter: blur(30px) saturate(160%);
   -webkit-backdrop-filter: blur(30px) saturate(160%);
@@ -321,12 +576,29 @@ body.conc-resizing {
 .conc-iconbtn[aria-pressed='true'] {
   color: var(--c-ink);
   background: var(--c-accent-soft);
-  border-color: rgb(216 115 79 / 0.42);
+  border-color: var(--c-accent-line);
 }
 .conc-iconbtn--sound[aria-pressed='true'] {
   color: var(--c-ink);
-  background: rgb(224 90 79 / 0.16);
-  border-color: rgb(224 90 79 / 0.4);
+  background: var(--c-danger-soft);
+  border-color: var(--c-danger-line);
+}
+
+/* ---------- bascule de thème ---------- */
+
+.conc-theme-icon {
+  transition: transform 0.45s var(--ease);
+}
+.conc-iconbtn--theme:active .conc-theme-icon { transform: scale(0.88); }
+
+/* Une seule icône visible : soleil en mode clair, lune en mode sombre. */
+.conc-theme-icon--dark { display: none; }
+:root[data-theme='light'] .conc-theme-icon--light { display: none; }
+:root[data-theme='light'] .conc-theme-icon--dark { display: block; }
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme='dark']) .conc-theme-icon--light { display: none; }
+  :root:not([data-theme='dark']) .conc-theme-icon--dark { display: block; }
 }
 
 /* ---------- bureau ---------- */
@@ -353,9 +625,9 @@ body.conc-resizing {
      qu'une fenêtre au premier plan reste nette même par-dessus une autre. */
   background: linear-gradient(
       to bottom,
-      rgb(40 35 30 / 0.96),
-      rgb(22 19 16 / 0.95) 24%,
-      rgb(20 17 14 / 0.94)
+      var(--c-win-a),
+      var(--c-win-b) 24%,
+      var(--c-win-c)
     );
   border: 1px solid var(--c-rim);
   border-radius: var(--r-win);
@@ -377,9 +649,9 @@ body.conc-resizing {
   background: linear-gradient(
     to right,
     transparent,
-    rgb(255 253 249 / 0.34) 18%,
-    rgb(255 253 249 / 0.44) 50%,
-    rgb(255 253 249 / 0.34) 82%,
+    var(--c-rim-light) 18%,
+    var(--c-rim-light-strong) 50%,
+    var(--c-rim-light) 82%,
     transparent
   );
   pointer-events: none;
@@ -403,9 +675,9 @@ body.conc-resizing {
   box-shadow: var(--sh-win-focused);
   background: linear-gradient(
       to bottom,
-      rgb(46 40 34 / 0.975),
-      rgb(25 22 18 / 0.97) 24%,
-      rgb(22 19 16 / 0.965)
+      var(--c-win-focus-a),
+      var(--c-win-focus-b) 24%,
+      var(--c-win-focus-c)
     );
 }
 /* Fenêtre d'arrière-plan : légèrement plus sombre et privée du liseré
@@ -413,7 +685,7 @@ body.conc-resizing {
    (On n'utilise pas `opacity` : l'animation d'entrée en `fill: both`
    la figerait et le rendu du texte baisserait en netteté.) */
 .conc-win.is-open:not(.is-focused)::before {
-  background: linear-gradient(to right, transparent, rgb(255 253 249 / 0.14) 30%, rgb(255 253 249 / 0.14) 70%, transparent);
+  background: linear-gradient(to right, transparent, var(--c-rim-light-soft) 30%, var(--c-rim-light-soft) 70%, transparent);
 }
 
 @keyframes conc-win-in {
@@ -435,7 +707,7 @@ body.conc-resizing {
   gap: 0.6rem;
   height: 40px;
   padding: 0 0.75rem;
-  background: linear-gradient(to bottom, rgb(255 253 249 / 0.06), rgb(255 253 249 / 0.015));
+  background: linear-gradient(to bottom, var(--c-bar-a), var(--c-bar-b));
   border-bottom: 1px solid var(--c-line);
   cursor: grab;
   touch-action: none;
@@ -480,7 +752,7 @@ body.conc-resizing {
   place-items: center;
   opacity: 0;
   transition: opacity 0.14s var(--ease);
-  color: rgb(20 18 15 / 0.72);
+  color: var(--c-glyph);
   font-size: 8px;
   line-height: 1;
   font-family: var(--f-ui);
@@ -565,7 +837,7 @@ body.conc-resizing {
   align-items: center;
   justify-content: center;
   padding: 0 0.75rem 0.5rem;
-  background: linear-gradient(to top, rgb(14 12 10 / 0.94), rgb(14 12 10 / 0.62));
+  background: linear-gradient(to top, var(--c-chrome-a), var(--c-chrome-b));
   border-top: 1px solid var(--c-rim);
   backdrop-filter: blur(30px) saturate(160%);
   -webkit-backdrop-filter: blur(30px) saturate(160%);
@@ -579,7 +851,7 @@ body.conc-resizing {
   margin: 0;
   padding: 0.35rem 0.5rem;
   list-style: none;
-  background: rgb(255 253 249 / 0.05);
+  background: var(--c-hover);
   border: 1px solid var(--c-line);
   border-radius: 16px;
   box-shadow: var(--sh-float);
@@ -615,7 +887,7 @@ body.conc-resizing {
 .conc-dock__app.is-open {
   color: var(--c-ink);
   background: var(--c-accent-soft);
-  border-color: rgb(216 115 79 / 0.36);
+  border-color: var(--c-accent-line);
 }
 
 .conc-dock__glyph {
@@ -651,7 +923,7 @@ body.conc-resizing {
   left: 50%;
   translate: -50% 0;
   padding: 0.28rem 0.55rem;
-  background: rgb(20 18 15 / 0.96);
+  background: var(--c-tip-bg);
   border: 1px solid var(--c-line-strong);
   border-radius: var(--r-sm);
   color: var(--c-ink);
@@ -690,19 +962,19 @@ body.conc-resizing {
   transition: background 0.18s var(--ease), border-color 0.18s var(--ease), transform 0.12s var(--ease);
 }
 .conc-btn:hover {
-  background: rgb(255 253 249 / 0.1);
-  border-color: rgb(244 239 230 / 0.38);
+  background: var(--c-hover-strong);
+  border-color: var(--c-line-hover);
 }
 .conc-btn:active { transform: scale(0.98); }
 .conc-btn--primary {
   background: var(--c-accent);
   border-color: var(--c-accent);
-  color: #fffdf9;
+  color: var(--c-on-accent);
   font-weight: 600;
 }
 .conc-btn--primary:hover {
-  background: #e2825c;
-  border-color: #e2825c;
+  background: var(--c-accent-hover);
+  border-color: var(--c-accent-hover);
 }
 .conc-btn--ghost {
   background: transparent;
@@ -723,16 +995,16 @@ body.conc-resizing {
   font-family: var(--f-ui);
   font-size: 0.84rem;
   color: var(--c-ink);
-  background: rgb(0 0 0 / 0.28);
+  background: var(--c-well-strong);
   border: 1px solid var(--c-line-strong);
   border-radius: var(--r-sm);
   transition: border-color 0.18s var(--ease), background 0.18s var(--ease);
 }
-.conc-input::placeholder { color: rgb(168 158 144 / 0.7); }
+.conc-input::placeholder { color: var(--c-placeholder); }
 .conc-input:focus {
   outline: none;
   border-color: var(--c-accent);
-  background: rgb(0 0 0 / 0.4);
+  background: var(--c-well-focus);
 }
 
 .conc-field {
@@ -759,7 +1031,7 @@ body.conc-resizing {
   display: flex;
   gap: 0.2rem;
   padding: 0.2rem;
-  background: rgb(0 0 0 / 0.26);
+  background: var(--c-well-strong);
   border: 1px solid var(--c-line);
   border-radius: var(--r-pill);
 }
@@ -783,7 +1055,7 @@ body.conc-resizing {
 .conc-seg[aria-selected='true'],
 .conc-seg[aria-pressed='true'] {
   color: var(--c-ink);
-  background: rgb(255 253 249 / 0.12);
+  background: var(--c-seg-active);
 }
 .conc-seg--sm { height: 24px; font-size: 0.72rem; }
 
@@ -796,7 +1068,7 @@ body.conc-resizing {
   font-size: 0.74rem;
   font-weight: 500;
   color: var(--c-muted);
-  background: rgb(255 253 249 / 0.04);
+  background: var(--c-chip-bg);
   border: 1px solid var(--c-line);
   border-radius: var(--r-pill);
   cursor: pointer;
@@ -805,19 +1077,19 @@ body.conc-resizing {
 }
 .conc-chip:hover {
   color: var(--c-ink);
-  background: rgb(255 253 249 / 0.1);
+  background: var(--c-hover-strong);
   border-color: var(--c-line-strong);
 }
 .conc-chip.is-active,
 .conc-chip[aria-pressed='true'] {
   color: var(--c-ink);
   background: var(--c-accent-soft);
-  border-color: rgb(216 115 79 / 0.45);
+  border-color: var(--c-accent-line);
 }
 .conc-chip--danger:hover {
-  color: #ffd9d4;
-  background: rgb(224 90 79 / 0.18);
-  border-color: rgb(224 90 79 / 0.45);
+  color: var(--c-danger-ink);
+  background: var(--c-danger-soft);
+  border-color: var(--c-danger-line);
 }
 .conc-chip--right { margin-left: auto; }
 
@@ -896,12 +1168,12 @@ input[type='range'] {
 }
 input[type='range']::-webkit-slider-runnable-track {
   height: 3px;
-  background: rgb(244 239 230 / 0.18);
+  background: var(--c-track);
   border-radius: var(--r-pill);
 }
 input[type='range']::-moz-range-track {
   height: 3px;
-  background: rgb(244 239 230 / 0.18);
+  background: var(--c-track);
   border-radius: var(--r-pill);
 }
 input[type='range']::-webkit-slider-thumb {
@@ -911,16 +1183,16 @@ input[type='range']::-webkit-slider-thumb {
   height: 13px;
   margin-top: -5px;
   background: var(--c-ink);
-  border: 1px solid rgb(0 0 0 / 0.4);
+  border: 1px solid var(--c-well-focus);
   border-radius: 50%;
-  box-shadow: 0 1px 3px rgb(0 0 0 / 0.5);
+  box-shadow: var(--c-thumb-shadow);
   transition: background 0.16s var(--ease), transform 0.12s var(--ease);
 }
 input[type='range']::-moz-range-thumb {
   width: 13px;
   height: 13px;
   background: var(--c-ink);
-  border: 1px solid rgb(0 0 0 / 0.4);
+  border: 1px solid var(--c-well-focus);
   border-radius: 50%;
 }
 input[type='range']:hover::-webkit-slider-thumb { background: var(--c-accent); }
@@ -940,7 +1212,7 @@ input[type='range']:active::-webkit-slider-thumb { transform: scale(1.15); }
   width: 30px;
   height: 17px;
   margin: 0;
-  background: rgb(244 239 230 / 0.16);
+  background: var(--c-track);
   border-radius: var(--r-pill);
   position: relative;
   cursor: pointer;
@@ -968,7 +1240,7 @@ kbd {
   font-size: 0.72em;
   text-align: center;
   color: var(--c-ink);
-  background: rgb(255 253 249 / 0.08);
+  background: var(--c-kbd-bg);
   border: 1px solid var(--c-line-strong);
   border-radius: 4px;
 }
@@ -999,7 +1271,7 @@ kbd {
 }
 .conc-timer__ring-bg {
   fill: none;
-  stroke: rgb(244 239 230 / 0.1);
+  stroke: var(--c-ring-bg);
   stroke-width: 3;
 }
 .conc-timer__ring-fg {
@@ -1088,7 +1360,7 @@ kbd {
 
 .conc-progress {
   height: 3px;
-  background: rgb(244 239 230 / 0.12);
+  background: var(--c-track-soft);
   border-radius: var(--r-pill);
   overflow: hidden;
 }
@@ -1127,7 +1399,7 @@ kbd {
   transition: background 0.16s var(--ease), border-color 0.16s var(--ease);
 }
 .conc-task:hover {
-  background: rgb(255 253 249 / 0.05);
+  background: var(--c-hover);
   border-color: var(--c-line);
 }
 
@@ -1155,7 +1427,7 @@ kbd {
   top: 1px;
   width: 4px;
   height: 8px;
-  border: solid #fffdf9;
+  border: solid var(--c-on-accent);
   border-width: 0 2px 2px 0;
   transform: rotate(45deg);
 }
@@ -1193,8 +1465,8 @@ kbd {
 .conc-task:hover .conc-task__del,
 .conc-task__del:focus-visible { opacity: 1; }
 .conc-task__del:hover {
-  color: #ffd9d4;
-  background: rgb(224 90 79 / 0.18);
+  color: var(--c-danger-ink);
+  background: var(--c-danger-soft);
 }
 
 /* ---------- Notes ---------- */
@@ -1242,12 +1514,12 @@ kbd {
   transition: background 0.16s var(--ease), color 0.16s var(--ease);
 }
 .conc-note-item:hover {
-  background: rgb(255 253 249 / 0.06);
+  background: var(--c-bar-a);
   color: var(--c-ink);
 }
 .conc-note-item.is-active {
   background: var(--c-accent-soft);
-  border-color: rgb(216 115 79 / 0.35);
+  border-color: var(--c-accent-line);
   color: var(--c-ink);
 }
 .conc-note-item__title {
@@ -1304,7 +1576,7 @@ kbd {
   scrollbar-width: thin;
 }
 .conc-notes__body:focus { outline: none; }
-.conc-notes__body::placeholder { color: rgb(168 158 144 / 0.6); font-style: italic; }
+.conc-notes__body::placeholder { color: var(--c-placeholder); font-style: italic; }
 
 .conc-notes__foot {
   display: flex;
@@ -1349,7 +1621,7 @@ kbd {
   padding: 0.5rem 0.55rem;
   text-align: left;
   color: var(--c-muted);
-  background: rgb(0 0 0 / 0.24);
+  background: var(--c-well);
   border: 1px solid var(--c-line);
   border-radius: var(--r-sm);
   cursor: pointer;
@@ -1434,23 +1706,23 @@ kbd {
   font-size: 0.74rem;
   font-weight: 500;
   color: var(--c-muted);
-  background: rgb(255 253 249 / 0.05);
+  background: var(--c-hover);
   border: 1px solid var(--c-line);
   border-radius: var(--r-pill);
   cursor: pointer;
   transition: color 0.16s var(--ease), background 0.16s var(--ease), border-color 0.16s var(--ease);
 }
 .conc-audio__mute[aria-pressed='true'] {
-  color: #ffd9d4;
-  background: rgb(224 90 79 / 0.18);
-  border-color: rgb(224 90 79 / 0.45);
+  color: var(--c-danger-ink);
+  background: var(--c-danger-soft);
+  border-color: var(--c-danger-line);
 }
 
 .conc-audio__viz {
   height: 34px;
   border: 1px solid var(--c-line);
   border-radius: var(--r-sm);
-  background: rgb(0 0 0 / 0.3);
+  background: var(--c-well-strong);
   overflow: hidden;
 }
 .conc-audio__viz canvas {
@@ -1495,12 +1767,12 @@ kbd {
   transition: background 0.16s var(--ease), border-color 0.16s var(--ease);
 }
 .conc-track:hover {
-  background: rgb(255 253 249 / 0.045);
+  background: var(--c-hover);
   border-color: var(--c-line);
 }
 .conc-track.is-on {
   background: var(--c-accent-soft);
-  border-color: rgb(216 115 79 / 0.3);
+  border-color: var(--c-accent-line);
 }
 
 .conc-track__btn {
@@ -1527,12 +1799,12 @@ kbd {
   height: 6px;
   flex: none;
   border-radius: 50%;
-  background: rgb(244 239 230 / 0.2);
+  background: var(--c-track);
   transition: background 0.2s var(--ease), box-shadow 0.2s var(--ease);
 }
 .conc-track.is-on .conc-track__led {
   background: var(--c-accent);
-  box-shadow: 0 0 0 3px rgb(216 115 79 / 0.18);
+  box-shadow: 0 0 0 3px var(--c-accent-soft);
 }
 
 .conc-track__range {
@@ -1551,7 +1823,7 @@ kbd {
 .conc-track__hint {
   grid-area: hint;
   font-size: 0.64rem;
-  color: rgb(168 158 144 / 0.72);
+  color: var(--c-placeholder);
   padding-left: 0.85rem;
 }
 
@@ -1582,23 +1854,23 @@ kbd {
   height: 168px;
   border-radius: var(--r-sm);
   overflow: hidden;
-  background: radial-gradient(circle at 50% 50%, rgb(75 191 115 / 0.08), transparent 70%);
+  background: radial-gradient(circle at 50% 50%, color-mix(in srgb, var(--c-green) 8%, transparent), transparent 70%);
 }
 
 .conc-breath__orb {
   width: 84px;
   height: 84px;
   border-radius: 50%;
-  background: radial-gradient(circle at 38% 32%, rgb(75 191 115 / 0.5), rgb(75 191 115 / 0.12) 70%);
-  border: 1px solid rgb(75 191 115 / 0.5);
-  box-shadow: 0 0 32px rgb(75 191 115 / 0.22);
+  background: radial-gradient(circle at 38% 32%, color-mix(in srgb, var(--c-green) 50%, transparent), color-mix(in srgb, var(--c-green) 12%, transparent) 70%);
+  border: 1px solid color-mix(in srgb, var(--c-green) 50%, transparent);
+  box-shadow: 0 0 32px color-mix(in srgb, var(--c-green) 22%, transparent);
   transform: scale(0.75);
   transition: transform 4s cubic-bezier(0.4, 0, 0.5, 1), box-shadow 4s ease;
   will-change: transform;
 }
 .conc-breath.is-inhale .conc-breath__orb {
   transform: scale(1.35);
-  box-shadow: 0 0 52px rgb(75 191 115 / 0.34);
+  box-shadow: 0 0 52px color-mix(in srgb, var(--c-green) 34%, transparent);
 }
 .conc-breath.is-hold .conc-breath__orb { transform: scale(1.35); }
 .conc-breath.is-exhale .conc-breath__orb { transform: scale(0.7); }
@@ -1642,7 +1914,7 @@ kbd {
   display: grid;
   gap: 0.1rem;
   padding: 0.5rem 0.55rem;
-  background: rgb(0 0 0 / 0.24);
+  background: var(--c-well);
   border: 1px solid var(--c-line);
   border-radius: var(--r-sm);
 }
@@ -1664,7 +1936,7 @@ kbd {
   height: 52px;
   border: 1px solid var(--c-line);
   border-radius: var(--r-sm);
-  background: rgb(0 0 0 / 0.24);
+  background: var(--c-well);
   overflow: hidden;
 }
 .conc-stats__spark canvas {
@@ -1677,7 +1949,7 @@ kbd {
   margin: 0;
   padding: 0.55rem 0 0.55rem 0.7rem;
   border-left: 2px solid var(--c-accent);
-  background: rgb(255 253 249 / 0.03);
+  background: var(--c-quote-bg);
   border-radius: 0 var(--r-sm) var(--r-sm) 0;
 }
 .conc-quote p {
@@ -1754,7 +2026,7 @@ body.is-zen .conc-desk {
   font-size: 0.8rem;
   font-weight: 500;
   color: var(--c-ink);
-  background: linear-gradient(to bottom, rgb(44 38 33 / 0.94), rgb(24 21 18 / 0.94));
+  background: linear-gradient(to bottom, var(--c-zen-a), var(--c-zen-b));
   border: 1px solid var(--c-rim-strong);
   border-radius: var(--r-pill);
   box-shadow: var(--sh-win);
@@ -1773,7 +2045,7 @@ body.is-zen .conc-zen-exit {
   transform: none;
 }
 .conc-zen-exit:hover {
-  background: linear-gradient(to bottom, rgb(54 47 41 / 0.96), rgb(30 26 22 / 0.96));
+  background: linear-gradient(to bottom, var(--c-zen-hover-a), var(--c-zen-hover-b));
 }
 .conc-zen-exit__key {
   font-family: var(--f-mono);

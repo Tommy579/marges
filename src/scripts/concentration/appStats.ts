@@ -1,6 +1,7 @@
 /** Contrôleur de l'application Bilan (stats + citations). */
 import { allDays, quoteOfDay, today, weekTotal } from './stats';
 import { el, formatDuration, on } from './store';
+import { themeColorAlpha } from './themeColors';
 
 export function initStats(): { refresh(): void } {
   const root = el<HTMLElement>('[data-stats]');
@@ -32,7 +33,7 @@ export function initStats(): { refresh(): void } {
     const bottom = cssH - pad;
 
     if (!days.length) {
-      ctx.fillStyle = 'rgba(168,158,144,0.5)';
+      ctx.fillStyle = themeColorAlpha('--c-muted', 0.5);
       ctx.font = '10px ui-monospace, monospace';
       ctx.fillText('aucune donnée', pad, cssH / 2);
       return;
@@ -44,7 +45,10 @@ export function initStats(): { refresh(): void } {
     days.forEach((d, i) => {
       const h = Math.max(1.5, (d.focusSeconds / max) * (cssH - pad * 2));
       const x = pad + i * step + (step - bw) / 2;
-      ctx.fillStyle = i === days.length - 1 ? 'rgba(216,115,79,0.92)' : 'rgba(244,239,230,0.22)';
+      ctx.fillStyle =
+        i === days.length - 1
+          ? themeColorAlpha('--c-accent', 0.92)
+          : themeColorAlpha('--c-ink', 0.22);
       ctx.fillRect(x, bottom - h, bw, h);
     });
   }

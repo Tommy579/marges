@@ -14,6 +14,11 @@ import { initTimer } from './appTimer';
 import { audio } from './audio';
 import { KEYS, clamp, el, els, formatClock, on, readJSON, writeJSON } from './store';
 import { WindowManager, type WindowDefaults } from './windows';
+import {
+  THEME_CHANGE_EVENT,
+  applyThemePreference,
+  getResolvedTheme,
+} from '../../utils/theme';
 
 function readWindowDefaults(): Map<string, WindowDefaults> {
   const map = new Map<string, WindowDefaults>();
@@ -194,6 +199,33 @@ export function boot(): void {
   on(el('[data-act="reset-layout"]'), 'click', () => {
     wm.resetLayout();
   });
+
+  /* ---------- thème clair / sombre ---------- */
+
+  const themeBtn = el<HTMLButtonElement>('[data-act="theme"]');
+  const themeLabel = themeBtn?.querySelector<HTMLElement>('[data-theme-label]');
+
+  function syncThemeBtn(): void {
+    if (!themeBtn) return;
+    const resolved = getResolvedTheme();
+    const isLight = resolved === 'light';
+    themeBtn.setAttribute('aria-pressed', isLight ? 'true' : 'false');
+    const label = isLight ? 'Passer au thème sombre' : 'Passer au thème clair';
+    themeBtn.setAttribute('title', label);
+    themeBtn.setAttribute('aria-label', label);
+    if (themeLabel) themeLabel.textContent = isLight ? 'Sombre' : 'Clair';
+  }
+
+  function toggleTheme(): void {
+    // Bascule explicite : on quitte le mode « auto » dès le premier clic.
+    applyThemePreference(getResolvedTheme() === 'light' ? 'dark' : 'light');
+    syncThemeBtn();
+  }
+
+  on(themeBtn, 'click', toggleTheme);
+  window.addEventListener(THEME_CHANGE_EVENT, syncThemeBtn);
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', syncThemeBtn);
+  syncThemeBtn();
 
   /* ---------- raccourcis clavier ---------- */
 

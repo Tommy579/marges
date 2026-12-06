@@ -1,6 +1,7 @@
 /** Contrôleur du mixeur audio (Web Audio API) + analyseur visuel. */
 import { PRESETS, TRACKS, audio, type TrackId } from './audio';
 import { el, on } from './store';
+import { themeColorAlpha } from './themeColors';
 
 export interface AudioApi {
   toggleMute(): boolean;
@@ -146,7 +147,7 @@ export function initAudio(): AudioApi {
     const barW = w / bars;
 
     if (!analyser) {
-      vctx.fillStyle = 'rgba(244,239,230,0.1)';
+      vctx.fillStyle = themeColorAlpha('--c-ink', 0.1);
       for (let i = 0; i < bars; i++) {
         vctx.fillRect(i * barW + 1, h - 2, barW - 2, 1.5);
       }
@@ -158,7 +159,9 @@ export function initAudio(): AudioApi {
       const idx = Math.floor(Math.pow(i / bars, 1.5) * (data.length * 0.55));
       const v = data[idx] / 255;
       const bh = Math.max(1.5, v * h * 0.92);
-      vctx.fillStyle = audio.muted ? 'rgba(168,158,144,0.22)' : `rgba(216,115,79,${0.32 + v * 0.6})`;
+      vctx.fillStyle = audio.muted
+        ? themeColorAlpha('--c-muted', 0.22)
+        : themeColorAlpha('--c-accent', 0.32 + v * 0.6);
       vctx.fillRect(i * barW + 1, h - bh, Math.max(1, barW - 2), bh);
     }
   }

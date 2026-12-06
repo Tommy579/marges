@@ -23,9 +23,30 @@ import StatsApp from '../../components/concentration/StatsApp.astro';
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="color-scheme" content="dark" />
-    <meta name="theme-color" content="#121110" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#faf6f0" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#121110" media="(prefers-color-scheme: dark)" />
     <title>Concentration — Marges</title>
+
+    <!-- Anti-flash : applique le thème enregistré avant le premier rendu.
+         Sans choix manuel, on suit `prefers-color-scheme` (aucun attribut). -->
+    <script is:inline>
+      (function () {
+        try {
+          var pref = localStorage.getItem('theme');
+          if (pref !== 'light' && pref !== 'dark') {
+            var m = document.cookie.match(/(?:^|; )theme=([^;]*)/);
+            var c = m ? decodeURIComponent(m[1]) : null;
+            pref = c === 'light' || c === 'dark' ? c : null;
+          }
+          if (pref) {
+            document.documentElement.dataset.theme = pref;
+            var meta = document.querySelector('meta[name="color-scheme"]');
+            if (meta) meta.setAttribute('content', pref);
+          }
+        } catch (e) {}
+      })();
+    </script>
     <meta
       name="description"
       content="L'espace de concentration de Marges : Pomodoro 20/5, scènes d'ambiance, mixeur de fréquences binaurales, notes, tâches et respiration."
