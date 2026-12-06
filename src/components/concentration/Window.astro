@@ -1,0 +1,91 @@
+---
+/**
+ * Fenêtre flottante style macOS.
+ * Le gestionnaire JS (src/scripts/concentration/windows.ts) applique transform/size.
+ */
+interface Props {
+  id: string;
+  title: string;
+  subtitle?: string;
+  icon?: string;
+  x?: number;
+  y?: number;
+  width?: number;
+  height?: number;
+  open?: boolean;
+  tone?: 'focus' | 'break' | 'neutral';
+  compact?: boolean;
+}
+
+const {
+  id,
+  title,
+  subtitle,
+  icon = '●',
+  x = 40,
+  y = 60,
+  width = 380,
+  height = 460,
+  open = false,
+  tone = 'neutral',
+  compact = false,
+} = Astro.props;
+---
+
+<section
+  class:list={['conc-win', `conc-win--${tone}`, compact && 'conc-win--compact']}
+  data-window={id}
+  data-tone={tone}
+  data-x={x}
+  data-y={y}
+  data-w={width}
+  data-h={height}
+  data-open={open ? 'true' : 'false'}
+  role="dialog"
+  aria-labelledby={`win-title-${id}`}
+  aria-hidden={open ? 'false' : 'true'}
+>
+  <header class="conc-win__bar" data-win-drag>
+    <div class="conc-win__lights" role="group" aria-label={`Contrôles de la fenêtre ${title}`}>
+      <button
+        class="conc-light conc-light--close"
+        type="button"
+        data-win-close
+        aria-label={`Fermer ${title}`}
+        title="Fermer"
+      ><span aria-hidden="true"></span></button>
+      <button
+        class="conc-light conc-light--min"
+        type="button"
+        data-win-min
+        aria-label={`Réduire ${title}`}
+        title="Réduire dans le dock"
+      ><span aria-hidden="true"></span></button>
+      <button
+        class="conc-light conc-light--zoom"
+        type="button"
+        data-win-zoom
+        aria-label={`Agrandir ${title}`}
+        title="Agrandir / restaurer"
+      ><span aria-hidden="true"></span></button>
+    </div>
+    <div class="conc-win__title">
+      <span class="conc-win__icon" aria-hidden="true">{icon}</span>
+      <span class="conc-win__name" id={`win-title-${id}`}>{title}</span>
+      {subtitle && <span class="conc-win__sub">{subtitle}</span>}
+    </div>
+  </header>
+
+  <div class="conc-win__body">
+    <slot />
+  </div>
+
+  <span class="conc-grip conc-grip--n" data-win-resize="n" aria-hidden="true"></span>
+  <span class="conc-grip conc-grip--s" data-win-resize="s" aria-hidden="true"></span>
+  <span class="conc-grip conc-grip--e" data-win-resize="e" aria-hidden="true"></span>
+  <span class="conc-grip conc-grip--w" data-win-resize="w" aria-hidden="true"></span>
+  <span class="conc-grip conc-grip--ne" data-win-resize="ne" aria-hidden="true"></span>
+  <span class="conc-grip conc-grip--nw" data-win-resize="nw" aria-hidden="true"></span>
+  <span class="conc-grip conc-grip--se" data-win-resize="se" aria-hidden="true"></span>
+  <span class="conc-grip conc-grip--sw" data-win-resize="sw" aria-hidden="true"></span>
+</section>

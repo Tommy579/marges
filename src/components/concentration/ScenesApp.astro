@@ -1,0 +1,76 @@
+---
+import Window from './Window.astro';
+import { SCENES } from '../../scripts/concentration/scenes';
+import { YT_PRESETS } from '../../scripts/concentration/youtube';
+---
+
+<Window id="scenes" title="Scènes" subtitle="ambiances & YouTube" icon="❖" x={520} y={72} width={404} height={520} open={false} tone="neutral">
+  <div class="conc-scenes" data-scenes>
+    <div class="conc-segrow" role="group" aria-label="Source d'arrière-plan">
+      <button class="conc-seg" type="button" data-scene-mode="scene" aria-pressed="true">Scènes</button>
+      <button class="conc-seg" type="button" data-scene-mode="youtube" aria-pressed="false">YouTube</button>
+    </div>
+
+    <div data-panel="scene">
+      <ul class="conc-scene__grid" data-scene-grid>
+        {SCENES.map((s) => (
+          <li>
+            <button class="conc-scene__card" type="button" data-scene-pick={s.id} aria-pressed="false">
+              <span class="conc-scene__swatch" style={`background:${s.bg}`} aria-hidden="true"></span>
+              <span class="conc-scene__label">{s.label}</span>
+              <span class="conc-scene__hint">{s.hint}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
+
+    <div data-panel="youtube" hidden>
+      <form class="conc-yt__form" data-yt-form>
+        <label class="conc-field">
+          <span>URL ou ID YouTube</span>
+          <input class="conc-input" type="text" data-yt-input placeholder="https://youtu.be/jfKfPfyJRdk" />
+        </label>
+        <button class="conc-btn conc-btn--primary conc-btn--sm" type="submit">Charger</button>
+      </form>
+      <p class="conc-hint" data-yt-status>Collez un lien, ou choisissez un preset.</p>
+
+      <ul class="conc-yt__presets" data-yt-presets>
+        {YT_PRESETS.map((p) => (
+          <li>
+            <button class="conc-chip" type="button" data-yt-preset={p.id} title={p.hint}>{p.label}</button>
+          </li>
+        ))}
+      </ul>
+
+      <div class="conc-yt__controls">
+        <button class="conc-btn conc-btn--sm" type="button" data-yt-playpause>Pause</button>
+        <button class="conc-btn conc-btn--sm conc-btn--ghost" type="button" data-yt-mute aria-pressed="true">Muet</button>
+      </div>
+      <label class="conc-slider">
+        <span>Volume YouTube</span>
+        <input type="range" min="0" max="100" value="60" data-yt-volume />
+        <output data-yt-volume-out>60</output>
+      </label>
+    </div>
+
+    <hr class="conc-rule" />
+
+    <div class="conc-scenes__visual">
+      <label class="conc-slider">
+        <span>Assombrissement</span>
+        <input type="range" min="0" max="90" value="42" data-vis="dim" />
+        <output data-vis-out="dim">42</output>
+      </label>
+      <label class="conc-slider">
+        <span>Flou</span>
+        <input type="range" min="0" max="20" value="0" data-vis="blur" />
+        <output data-vis-out="blur">0</output>
+      </label>
+      <label class="conc-switch">
+        <input type="checkbox" data-vis="grain" checked />
+        <span>Grain éditorial</span>
+      </label>
+    </div>
+  </div>
+</Window>

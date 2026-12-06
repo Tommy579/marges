@@ -1,0 +1,46 @@
+---
+import Window from './Window.astro';
+---
+
+<Window id="stats" title="Bilan" subtitle="statistiques & citations" icon="◑" x={320} y={188} width={368} height={400} open={false} tone="neutral">
+  <div class="conc-stats" data-stats>
+    <div class="conc-stats__grid">
+      <div class="conc-stat">
+        <span class="conc-stat__label">Focus aujourd'hui</span>
+        <strong class="conc-stat__value" data-stat-today>0 min</strong>
+      </div>
+      <div class="conc-stat">
+        <span class="conc-stat__label">Cycles terminés</span>
+        <strong class="conc-stat__value" data-stat-cycles>0</strong>
+      </div>
+      <div class="conc-stat">
+        <span class="conc-stat__label">7 derniers jours</span>
+        <strong class="conc-stat__value" data-stat-week>0 min</strong>
+      </div>
+      <div class="conc-stat">
+        <span class="conc-stat__label">Tâches terminées</span>
+        <strong class="conc-stat__value" data-stat-tasks>0</strong>
+      </div>
+    </div>
+
+    <div class="conc-stats__spark" aria-hidden="true">
+      <canvas data-stat-spark height="52"></canvas>
+    </div>
+
+    <blockquote class="conc-quote">
+      <p data-quote-text>—</p>
+      <cite data-quote-author></cite>
+    </blockquote>
+
+    <details class="conc-fold">
+      <summary>Raccourcis clavier</summary>
+      <ul class="conc-keys">
+        <li><kbd>Espace</kbd> Démarrer / mettre en pause le timer</li>
+        <li><kbd>Z</kbd> Mode Zen</li>
+        <li><kbd>F</kbd> Plein écran</li>
+        <li><kbd>M</kbd> Couper le son</li>
+        <li><kbd>Esc</kbd> Quitter le Zen / le plein écran</li>
+      </ul>
+    </details>
+  </div>
+</Window>

@@ -1,0 +1,27 @@
+---
+import Window from './Window.astro';
+---
+
+<Window id="tasks" title="Tâches" subtitle="liste de session" icon="✓" x={464} y={116} width={368} height={430} open={false} tone="neutral">
+  <div class="conc-tasks" data-tasks>
+    <form class="conc-tasks__add" data-task-form>
+      <input class="conc-input" type="text" placeholder="Nouvelle tâche…" maxlength="400" data-task-input aria-label="Nouvelle tâche" />
+      <button class="conc-btn conc-btn--primary" type="submit">Ajouter</button>
+    </form>
+
+    <div class="conc-tasks__bar" role="group" aria-label="Filtrer les tâches">
+      <button class="conc-seg conc-seg--sm" type="button" data-task-filter="all" aria-pressed="true">Toutes</button>
+      <button class="conc-seg conc-seg--sm" type="button" data-task-filter="active" aria-pressed="false">En cours</button>
+      <button class="conc-seg conc-seg--sm" type="button" data-task-filter="done" aria-pressed="false">Terminées</button>
+      <button class="conc-chip conc-chip--right" type="button" data-task-clear>Effacer terminées</button>
+    </div>
+
+    <div class="conc-progress" aria-hidden="true">
+      <span class="conc-progress__fill" data-task-progress></span>
+    </div>
+    <p class="conc-tasks__count" data-task-count>0 tâche</p>
+
+    <ul class="conc-tasks__list" data-task-list></ul>
+    <p class="conc-empty" data-task-empty>Rien en vue. Une seule chose à la fois suffit.</p>
+  </div>
+</Window>

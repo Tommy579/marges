@@ -1,0 +1,28 @@
+---
+import Window from './Window.astro';
+---
+
+<Window id="notes" title="Notes" subtitle="carnet éditorial" icon="✎" x={248} y={148} width={460} height={452} open={false} tone="neutral">
+  <div class="conc-notes" data-notes>
+    <div class="conc-notes__layout">
+      <aside class="conc-notes__side">
+        <button class="conc-btn conc-btn--sm conc-btn--primary" type="button" data-note-new>+ Nouvelle note</button>
+        <ul class="conc-notes__list" data-note-list></ul>
+      </aside>
+
+      <div class="conc-notes__main">
+        <input class="conc-notes__title" type="text" data-note-title aria-label="Titre de la note" placeholder="Titre" maxlength="120" />
+        <textarea class="conc-notes__body" data-note-body aria-label="Contenu de la note" placeholder="Écrire ici…&#10;&#10;Le texte est le design."></textarea>
+        <footer class="conc-notes__foot">
+          <span class="conc-notes__meta"><span data-note-words>0 mot</span> · <span data-note-saved>enregistré</span></span>
+          <div class="conc-notes__tools">
+            <button class="conc-chip" type="button" data-note-copy title="Copier le texte">Copier</button>
+            <button class="conc-chip" type="button" data-note-md title="Exporter en Markdown">.md</button>
+            <button class="conc-chip" type="button" data-note-txt title="Exporter en texte">.txt</button>
+            <button class="conc-chip conc-chip--danger" type="button" data-note-del title="Supprimer la note">Supprimer</button>
+          </div>
+        </footer>
+      </div>
+    </div>
+  </div>
+</Window>

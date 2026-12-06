@@ -1,0 +1,66 @@
+---
+import Window from './Window.astro';
+import { TRACKS, PRESETS } from '../../scripts/concentration/audio';
+
+const groups: { key: 'nature' | 'bruit' | 'frequence'; label: string }[] = [
+  { key: 'nature', label: 'Paysages' },
+  { key: 'bruit', label: 'Bruits de fond' },
+  { key: 'frequence', label: 'Fréquences & battements' },
+];
+---
+
+<Window id="audio" title="Mixeur" subtitle="studio sonore" icon="◍" x={456} y={84} width={392} height={556} open={true} tone="focus">
+  <div class="conc-audio" data-audio>
+    <div class="conc-audio__master">
+      <button class="conc-audio__mute" type="button" data-audio-mute aria-pressed="false" title="Muet global (M)">
+        <span data-audio-mute-label>Muet</span>
+      </button>
+      <label class="conc-slider conc-slider--master">
+        <span>Maître</span>
+        <input type="range" min="0" max="100" value="72" data-audio-master />
+        <output data-audio-master-out>72</output>
+      </label>
+      <button class="conc-chip conc-chip--danger" type="button" data-audio-stopall title="Tout arrêter">Stop</button>
+    </div>
+
+    <div class="conc-audio__viz" aria-hidden="true">
+      <canvas data-audio-viz height="34"></canvas>
+    </div>
+
+    <div class="conc-audio__presets" role="group" aria-label="Presets de mixage">
+      {PRESETS.map((p) => (
+        <button class="conc-chip" type="button" data-mix-preset={p.id}>{p.label}</button>
+      ))}
+    </div>
+
+    <div class="conc-audio__groups">
+      {groups.map((g) => (
+        <section class="conc-audio__group">
+          <h3 class="conc-audio__group-title">{g.label}</h3>
+          {TRACKS.filter((t) => t.group === g.key).map((t) => (
+            <div class="conc-track" data-track={t.id}>
+              <button class="conc-track__btn" type="button" data-track-toggle={t.id} aria-pressed="false">
+                <span class="conc-track__led" aria-hidden="true"></span>
+                <span class="conc-track__name">{t.label}</span>
+              </button>
+              <input
+                class="conc-track__range"
+                type="range"
+                min="0"
+                max="100"
+                value="0"
+                data-track-volume={t.id}
+                aria-label={`Volume ${t.label}`}
+              />
+              <output class="conc-track__val" data-track-out={t.id}>0</output>
+              <span class="conc-track__hint">{t.hint}</span>
+            </div>
+          ))}
+        </section>
+      ))}
+    </div>
+    <p class="conc-hint conc-audio__note">
+      Sons entièrement synthétisés (Web Audio) — aucune ressource externe, boucle continue.
+    </p>
+  </div>
+</Window>

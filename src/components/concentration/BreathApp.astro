@@ -1,0 +1,25 @@
+---
+import Window from './Window.astro';
+import { PATTERNS } from '../../scripts/concentration/breathing';
+---
+
+<Window id="breath" title="Respiration" subtitle="cohérence cardiaque" icon="◌" x={560} y={220} width={324} height={392} open={false} tone="break">
+  <div class="conc-breath" data-breath>
+    <div class="conc-breath__picker" role="group" aria-label="Protocole de respiration">
+      {PATTERNS.map((p) => (
+        <button class="conc-chip" type="button" data-breath-pattern={p.id} title={p.hint}>{p.label}</button>
+      ))}
+    </div>
+
+    <div class="conc-breath__stage">
+      <span class="conc-breath__orb" data-breath-orb></span>
+      <span class="conc-breath__label" data-breath-label>Prêt</span>
+      <span class="conc-breath__count" data-breath-count></span>
+    </div>
+
+    <div class="conc-breath__controls">
+      <button class="conc-btn conc-btn--primary" type="button" data-breath-toggle>Commencer</button>
+    </div>
+    <p class="conc-hint" data-breath-hint>5 s inspire · 5 s expire — idéal avant une session.</p>
+  </div>
+</Window>

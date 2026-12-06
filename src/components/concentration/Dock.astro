@@ -1,0 +1,34 @@
+---
+/** Dock / barre d'applications. Les libellés d'état sont pilotés par windows.ts */
+const apps = [
+  { id: 'timer', label: 'Timer', icon: '⏱', desc: 'Pomodoro 20/5' },
+  { id: 'audio', label: 'Mixeur', icon: '◍', desc: 'Sons & fréquences' },
+  { id: 'scenes', label: 'Scènes', icon: '❖', desc: 'Ambiances & YouTube' },
+  { id: 'tasks', label: 'Tâches', icon: '✓', desc: 'Gestionnaire' },
+  { id: 'notes', label: 'Notes', icon: '✎', desc: 'Carnet éditorial' },
+  { id: 'breath', label: 'Respiration', icon: '◌', desc: 'Cohérence cardiaque' },
+  { id: 'stats', label: 'Stats', icon: '◑', desc: 'Bilan & citations' },
+];
+---
+
+<nav class="conc-dock" data-conc-dock aria-label="Applications de concentration">
+  <ul class="conc-dock__list">
+    {apps.map((app) => (
+      <li class="conc-dock__item">
+        <button
+          class="conc-dock__app"
+          type="button"
+          data-dock-app={app.id}
+          data-dock-label={app.label}
+          aria-pressed="false"
+          title={`${app.label} — ${app.desc}`}
+        >
+          <span class="conc-dock__glyph" aria-hidden="true">{app.icon}</span>
+          <span class="conc-dock__text">{app.label}</span>
+          <span class="conc-dock__dot" aria-hidden="true"></span>
+          <span class="conc-dock__tip" role="tooltip">{app.label} — {app.desc}</span>
+        </button>
+      </li>
+    ))}
+  </ul>
+</nav>

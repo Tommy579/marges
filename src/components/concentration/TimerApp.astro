@@ -1,0 +1,59 @@
+---
+import Window from './Window.astro';
+---
+
+<Window id="timer" title="Timer" subtitle="concentration / pause" icon="⏱" x={48} y={84} width={392} height={478} open={true} tone="focus">
+  <div class="conc-timer" data-timer>
+    <div class="conc-timer__phases" role="tablist" aria-label="Phase">
+      <button class="conc-seg" type="button" data-timer-phase="focus" role="tab" aria-selected="true">Concentration</button>
+      <button class="conc-seg" type="button" data-timer-phase="break" role="tab" aria-selected="false">Pause</button>
+      <button class="conc-seg" type="button" data-timer-phase="longbreak" role="tab" aria-selected="false">Pause longue</button>
+    </div>
+
+    <div class="conc-timer__dial">
+      <svg viewBox="0 0 120 120" class="conc-timer__ring" aria-hidden="true">
+        <circle class="conc-timer__ring-bg" cx="60" cy="60" r="54" />
+        <circle class="conc-timer__ring-fg" cx="60" cy="60" r="54" data-timer-ring />
+      </svg>
+      <div class="conc-timer__center">
+        <output class="conc-timer__time" data-timer-time>20:00</output>
+        <span class="conc-timer__state" data-timer-state>Prêt</span>
+      </div>
+    </div>
+
+    <div class="conc-timer__controls">
+      <button class="conc-btn conc-btn--primary" type="button" data-timer-toggle>Démarrer</button>
+      <button class="conc-btn" type="button" data-timer-reset title="Réinitialiser la phase">Réinitialiser</button>
+      <button class="conc-btn conc-btn--ghost" type="button" data-timer-skip title="Passer à la phase suivante">Passer</button>
+    </div>
+
+    <div class="conc-timer__meta">
+      <span>Cycles complétés&nbsp;: <strong data-timer-cycles>0</strong></span>
+      <span>Focus du jour&nbsp;: <strong data-timer-today>0 min</strong></span>
+    </div>
+
+    <details class="conc-fold">
+      <summary>Durées &amp; presets</summary>
+      <div class="conc-timer__presets">
+        <button class="conc-chip" type="button" data-preset="20,5,15">20 / 5</button>
+        <button class="conc-chip" type="button" data-preset="25,5,15">25 / 5</button>
+        <button class="conc-chip" type="button" data-preset="45,15,20">45 / 15</button>
+        <button class="conc-chip" type="button" data-preset="50,10,25">50 / 10</button>
+      </div>
+      <div class="conc-grid3">
+        <label class="conc-field">
+          <span>Focus (min)</span>
+          <input class="conc-input" type="number" min="1" max="180" step="1" data-cfg="focus" />
+        </label>
+        <label class="conc-field">
+          <span>Pause (min)</span>
+          <input class="conc-input" type="number" min="1" max="60" step="1" data-cfg="break" />
+        </label>
+        <label class="conc-field">
+          <span>Pause longue</span>
+          <input class="conc-input" type="number" min="1" max="90" step="1" data-cfg="longbreak" />
+        </label>
+      </div>
+    </details>
+  </div>
+</Window>

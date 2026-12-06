@@ -33,6 +33,7 @@
   "devDependencies": {
     "@astrojs/check": "^0.9.10",
     "pagefind": "^1.5.2",
+    "playwright-core": "^1.65.2",
     "typescript": "^6.0.3"
   }
 }
