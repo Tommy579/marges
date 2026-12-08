@@ -60,6 +60,8 @@ function attachDiagnostics(page, bucket) {
   page.on('console', (msg) => {
     const type = msg.type();
     const text = msg.text();
+    const loc = msg.location()?.url || '';
+    if (/youtube|ytimg|googlevideo/i.test(loc) || /Permissions policy violation: compute-pressure/i.test(text)) return;
     if (type === 'error') bucket.consoleErrors.push(text);
     else if (type === 'warning') bucket.consoleWarnings.push(text);
   });

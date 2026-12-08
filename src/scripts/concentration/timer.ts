@@ -4,6 +4,7 @@
 import { KEYS, clamp, readJSON, writeJSON } from './store';
 
 export type Phase = 'focus' | 'break' | 'longbreak';
+export type TimerDisplay = 'ring' | 'minimal' | 'bar' | 'flip';
 
 export interface TimerConfig {
   focus: number; // minutes
@@ -18,6 +19,7 @@ export interface TimerState {
   remaining: number; // secondes
   running: boolean;
   cycles: number;
+  display: TimerDisplay;
 }
 
 export const DEFAULT_CONFIG: TimerConfig = { focus: 20, break: 5, longbreak: 15, cyclesBeforeLong: 4 };
@@ -63,7 +65,11 @@ export function loadTimer(): TimerState {
   };
   const phase: Phase =
     saved.phase === 'focus' || saved.phase === 'break' || saved.phase === 'longbreak' ? saved.phase : 'focus';
-  const maxRem = phaseDuration({ config, phase, remaining: 0, running: false, cycles: 0 }, phase);
+  const display: TimerDisplay =
+    saved.display === 'ring' || saved.display === 'minimal' || saved.display === 'bar' || saved.display === 'flip'
+      ? saved.display
+      : 'ring';
+  const maxRem = phaseDuration({ config, phase, remaining: 0, running: false, cycles: 0, display }, phase);
   const remaining =
     typeof saved.remaining === 'number' && Number.isFinite(saved.remaining) && saved.remaining > 0
       ? Math.min(saved.remaining, maxRem)
@@ -74,6 +80,7 @@ export function loadTimer(): TimerState {
     remaining,
     running: false,
     cycles: typeof saved.cycles === 'number' && Number.isFinite(saved.cycles) ? Math.max(0, Math.floor(saved.cycles)) : 0,
+    display,
   };
 }
 
@@ -83,5 +90,6 @@ export function saveTimer(state: TimerState): void {
     phase: state.phase,
     remaining: state.remaining,
     cycles: state.cycles,
+    display: state.display,
   });
 }

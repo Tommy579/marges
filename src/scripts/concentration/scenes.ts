@@ -9,17 +9,68 @@ export interface SceneDef {
   id: SceneId;
   label: string;
   hint: string;
+  kind: 'video' | 'image';
+  media: string;
+  poster: string;
   /** couleur de fond CSS pour le fallback / les transitions */
   bg: string;
 }
 
 export const SCENES: SceneDef[] = [
-  { id: 'rain', label: 'Pluie nocturne', hint: 'sur la vitre', bg: '#0b1220' },
-  { id: 'fire', label: 'Feu de cheminée', hint: 'crépitant', bg: '#1a0c07' },
-  { id: 'desk', label: 'Bureau cosy', hint: 'bibliothèque éditoriale', bg: '#171310' },
-  { id: 'forest', label: 'Forêt brumeuse', hint: 'brume lente', bg: '#101a16' },
-  { id: 'ocean', label: 'Océan', hint: 'vagues au crépuscule', bg: '#0a1a24' },
-  { id: 'cosmos', label: 'Cosmos', hint: 'nuit étoilée', bg: '#05060d' },
+  {
+    id: 'rain',
+    label: 'Pluie nocturne',
+    hint: 'sur la vitre',
+    kind: 'video',
+    media: '/concentration/scenes/rain.mp4',
+    poster: '/concentration/scenes/rain.webp',
+    bg: '#0b1220',
+  },
+  {
+    id: 'fire',
+    label: 'Feu de cheminée',
+    hint: 'flammes vives',
+    kind: 'video',
+    media: '/concentration/scenes/fire.mp4',
+    poster: '/concentration/scenes/fire.webp',
+    bg: '#1a0c07',
+  },
+  {
+    id: 'desk',
+    label: 'Bibliothèque',
+    hint: 'salle de lecture',
+    kind: 'image',
+    media: '/concentration/scenes/desk.webp',
+    poster: '/concentration/scenes/desk.webp',
+    bg: '#171310',
+  },
+  {
+    id: 'forest',
+    label: 'Forêt brumeuse',
+    hint: 'brume matinale',
+    kind: 'image',
+    media: '/concentration/scenes/forest.webp',
+    poster: '/concentration/scenes/forest.webp',
+    bg: '#101a16',
+  },
+  {
+    id: 'ocean',
+    label: 'Océan',
+    hint: 'vagues sur la jetée',
+    kind: 'video',
+    media: '/concentration/scenes/ocean.mp4',
+    poster: '/concentration/scenes/ocean.webp',
+    bg: '#0a1a24',
+  },
+  {
+    id: 'cosmos',
+    label: 'Cosmos',
+    hint: 'voie lactée',
+    kind: 'video',
+    media: '/concentration/scenes/cosmos.mp4',
+    poster: '/concentration/scenes/cosmos.webp',
+    bg: '#05060d',
+  },
 ];
 
 interface Particle {

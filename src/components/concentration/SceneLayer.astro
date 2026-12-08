@@ -1,8 +1,26 @@
 ---
+import { url } from '../../utils/url';
 ---
 
 <div class="conc-scene" data-scene-layer aria-hidden="true">
   <canvas class="conc-scene__canvas" data-scene-canvas></canvas>
+  <img
+    class="conc-scene__media conc-scene__img"
+    data-scene-img
+    src={url('/concentration/scenes/rain.webp')}
+    alt=""
+    decoding="async"
+    hidden
+  />
+  <video
+    class="conc-scene__media conc-scene__video"
+    data-scene-video
+    muted
+    loop
+    playsinline
+    preload="metadata"
+    hidden
+  ></video>
 
   <div class="conc-scene__yt" data-yt-wrap hidden>
     <iframe

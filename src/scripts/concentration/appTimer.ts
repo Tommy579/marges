@@ -1,6 +1,6 @@
 /** Contrôleur de l'application Timer (Pomodoro 20/5). */
 import { audio } from './audio';
-import { CONFIG_BOUNDS, loadTimer, phaseDuration, saveTimer, type Phase, type TimerState } from './timer';
+import { CONFIG_BOUNDS, loadTimer, phaseDuration, saveTimer, type Phase, type TimerDisplay, type TimerState } from './timer';
 import { addCycle, addFocusSeconds, today } from './stats';
 import { clamp, el, formatDuration, on } from './store';
 
@@ -24,6 +24,9 @@ export function initTimer(): TimerApi {
   const winNode = root.closest<HTMLElement>('[data-window="timer"]');
 
   const timeOut = el<HTMLOutputElement>('[data-timer-time]', root);
+  const mmOut = el<HTMLElement>('[data-timer-mm]', root);
+  const ssOut = el<HTMLElement>('[data-timer-ss]', root);
+  const barFill = el<HTMLElement>('[data-timer-bar]', root);
   const stateOut = el<HTMLElement>('[data-timer-state]', root);
   const ring = el<SVGCircleElement>('[data-timer-ring]', root);
   const cyclesOut = el<HTMLElement>('[data-timer-cycles]', root);
@@ -78,17 +81,29 @@ export function initTimer(): TimerApi {
     const ss = String(ceilRemain % 60).padStart(2, '0');
     const phaseLabel = state.phase === 'focus' ? 'Concentration' : state.phase === 'break' ? 'Pause' : 'Pause longue';
 
-    if (timeOut) timeOut.textContent = `${mm}:${ss}`;
+    if (mmOut && ssOut) {
+      mmOut.textContent = mm;
+      ssOut.textContent = ss;
+    } else if (timeOut) {
+      timeOut.textContent = `${mm}:${ss}`;
+    }
     if (stateOut) {
       stateOut.textContent = state.running ? phaseLabel.toLowerCase() : 'prêt';
     }
+    const pct = total > 0 ? remain / total : 0;
     if (ring) {
-      const pct = total > 0 ? remain / total : 0;
       ring.style.strokeDashoffset = String(RING_LEN * (1 - pct));
       ring.style.strokeDasharray = String(RING_LEN);
     }
+    if (barFill) {
+      barFill.style.width = `${(pct * 100).toFixed(2)}%`;
+    }
     root.classList.toggle('is-running', state.running);
     root.dataset.phase = state.phase;
+    root.dataset.display = state.display;
+    root.querySelectorAll<HTMLButtonElement>('[data-timer-display]').forEach((b) => {
+      b.setAttribute('aria-pressed', b.dataset.timerDisplay === state.display ? 'true' : 'false');
+    });
     if (winNode) {
       winNode.dataset.tone = state.phase === 'focus' ? 'focus' : 'break';
     }
@@ -246,6 +261,16 @@ export function initTimer(): TimerApi {
     on(btn, 'click', () => {
       const p = btn.dataset.timerPhase as Phase | undefined;
       if (p) setPhase(p);
+    });
+  });
+
+  root.querySelectorAll<HTMLButtonElement>('[data-timer-display]').forEach((btn) => {
+    on(btn, 'click', () => {
+      const d = btn.dataset.timerDisplay as TimerDisplay | undefined;
+      if (!d || d === state.display) return;
+      state.display = d;
+      saveTimer(state);
+      render();
     });
   });
 

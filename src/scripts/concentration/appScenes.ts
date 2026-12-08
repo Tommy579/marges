@@ -1,7 +1,8 @@
-/** Contrôleur d'arrière-plan : scènes Canvas + lecteur YouTube. */
+/** Contrôleur d'arrière-plan : vidéos/photos libres de droits, repli Canvas + YouTube. */
 import { SCENES, SceneRenderer, type SceneId } from './scenes';
 import { embedUrl, loadScenes, parseYouTubeId, saveScenes, ytCommand, type ScenesState } from './youtube';
 import { el, on, writeJSON, KEYS } from './store';
+import { url } from '../../utils/url';
 
 export interface ScenesApi {
   state: ScenesState;
@@ -10,6 +11,8 @@ export interface ScenesApi {
 
 export function initScenes(): ScenesApi {
   const canvas = el<HTMLCanvasElement>('[data-scene-canvas]');
+  const img = el<HTMLImageElement>('[data-scene-img]');
+  const video = el<HTMLVideoElement>('[data-scene-video]');
   const ytWrap = el<HTMLElement>('[data-yt-wrap]');
   const iframe = el<HTMLIFrameElement>('[data-yt-iframe]');
   const dimLayer = el<HTMLElement>('[data-scene-dim]');
@@ -17,6 +20,7 @@ export function initScenes(): ScenesApi {
   const state = loadScenes();
 
   const renderer = canvas ? new SceneRenderer(canvas) : null;
+  const reducedMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
 
   function persist(): void {
     saveScenes(state);
@@ -27,8 +31,69 @@ export function initScenes(): ScenesApi {
   function applyVisuals(): void {
     if (dimLayer) dimLayer.style.opacity = String(Math.max(0, Math.min(90, state.dim)) / 100);
     if (grainLayer) grainLayer.hidden = !state.grain;
-    if (canvas) canvas.style.filter = state.blur > 0 ? `blur(${state.blur}px)` : '';
-    if (ytWrap) ytWrap.style.filter = state.blur > 0 ? `blur(${state.blur}px)` : '';
+    const blur = state.blur > 0 ? `blur(${state.blur}px)` : '';
+    if (canvas) canvas.style.filter = blur;
+    if (img) img.style.filter = blur;
+    if (video) video.style.filter = blur;
+    if (ytWrap) ytWrap.style.filter = blur;
+  }
+
+  function hideMedia(): void {
+    if (video) {
+      video.pause();
+      video.hidden = true;
+    }
+    if (img) {
+      img.hidden = true;
+    }
+  }
+
+  function fallbackToCanvas(id: SceneId): void {
+    hideMedia();
+    if (canvas) canvas.style.opacity = '1';
+    renderer?.setScene(id);
+    renderer?.start();
+  }
+
+  function showSceneMedia(id: SceneId): void {
+    const def = SCENES.find((s) => s.id === id) ?? SCENES[0];
+    if (!def) {
+      fallbackToCanvas(id);
+      return;
+    }
+    if (def.kind === 'video' && !reducedMotion() && video) {
+      if (img) img.hidden = true;
+      const mediaUrl = url(def.media);
+      const posterUrl = url(def.poster);
+      if (video.dataset.sceneSrc !== mediaUrl) {
+        video.poster = posterUrl;
+        video.src = mediaUrl;
+        video.dataset.sceneSrc = mediaUrl;
+      }
+      video.hidden = false;
+      video.style.opacity = '1';
+      if (canvas) canvas.style.opacity = '0';
+      renderer?.pause();
+      void video.play().catch(() => {});
+      return;
+    }
+    if (img) {
+      if (video) {
+        video.pause();
+        video.hidden = true;
+      }
+      const posterUrl = url(def.poster);
+      if (img.dataset.sceneSrc !== posterUrl) {
+        img.src = posterUrl;
+        img.dataset.sceneSrc = posterUrl;
+      }
+      img.hidden = false;
+      img.style.opacity = '1';
+      if (canvas) canvas.style.opacity = '0';
+      renderer?.pause();
+      return;
+    }
+    fallbackToCanvas(id);
   }
 
   function syncControls(): void {
@@ -104,6 +169,7 @@ export function initScenes(): ScenesApi {
       ytWrap.hidden = false;
       ytWrap.classList.add('is-live');
     }
+    hideMedia();
     if (canvas) canvas.style.opacity = '0';
     renderer?.pause();
     persist();
@@ -120,12 +186,12 @@ export function initScenes(): ScenesApi {
     if (ytWrap) {
       ytWrap.classList.remove('is-live');
     }
-    if (canvas) canvas.style.opacity = '1';
-    renderer?.start();
     if (showScene) {
       state.mode = 'scene';
       persist();
       syncControls();
+      const id = (SCENES.some((s) => s.id === state.scene) ? state.scene : 'rain') as SceneId;
+      showSceneMedia(id);
     }
   }
 
@@ -145,28 +211,44 @@ export function initScenes(): ScenesApi {
     if (ytWrap) {
       ytWrap.classList.remove('is-live');
     }
-    if (canvas) canvas.style.opacity = '1';
-    renderer?.setScene(id);
-    renderer?.start();
+    showSceneMedia(id);
     syncControls();
   }
 
   /* ---------- initialisation ---------- */
 
+  const initialScene = (SCENES.some((s) => s.id === state.scene) ? state.scene : 'rain') as SceneId;
   applyVisuals();
   syncControls();
-  if (renderer) {
-    renderer.setScene((SCENES.some((s) => s.id === state.scene) ? state.scene : 'rain') as SceneId);
-  }
   if (state.mode === 'youtube' && state.youtubeId) {
     loadYouTube(state.youtubeId, { mute: true });
+  } else {
+    showSceneMedia(initialScene);
   }
+
+  on(video, 'error', () => {
+    if (state.mode === 'scene') fallbackToCanvas(state.scene as SceneId);
+  });
+  on(img, 'error', () => {
+    if (state.mode === 'scene') fallbackToCanvas(state.scene as SceneId);
+  });
 
   // pause du rendu quand l'onglet est caché (économie CPU)
   document.addEventListener('visibilitychange', () => {
-    if (!renderer) return;
-    if (document.hidden || (state.mode === 'youtube' && Boolean(state.youtubeId))) renderer.pause();
-    else renderer.start();
+    if (document.hidden) {
+      renderer?.pause();
+      if (video && !video.hidden) video.pause();
+      return;
+    }
+    if (state.mode === 'scene') {
+      const id = (SCENES.some((s) => s.id === state.scene) ? state.scene : 'rain') as SceneId;
+      const def = SCENES.find((s) => s.id === id);
+      if (def?.kind === 'video' && !reducedMotion() && video && !video.hidden) {
+        void video.play().catch(() => {});
+      } else if (canvas && canvas.style.opacity === '1') {
+        renderer?.start();
+      }
+    }
   });
 
   /* ---------- écouteurs ---------- */
@@ -195,11 +277,13 @@ export function initScenes(): ScenesApi {
           persist();
           syncControls();
           syncYouTubeState();
-          if (canvas) canvas.style.opacity = '0.25';
+          if (state.youtubeId) {
+            hideMedia();
+            if (canvas) canvas.style.opacity = '0';
+          }
         }
       } else {
         stopYouTube(true);
-        if (state.scene) renderer?.setScene(state.scene as SceneId);
       }
     });
   });
@@ -293,8 +377,12 @@ export function initScenes(): ScenesApi {
   return {
     state,
     setZen(zen: boolean) {
-      if (!renderer) return;
-      if (zen) renderer.start();
+      if (zen && state.mode === 'scene') {
+        const def = SCENES.find((s) => s.id === state.scene);
+        if (def?.kind === 'video' && !reducedMotion() && video && !video.hidden) {
+          void video.play().catch(() => {});
+        }
+      }
     },
   };
 }

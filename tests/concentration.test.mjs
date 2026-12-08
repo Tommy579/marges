@@ -116,8 +116,15 @@ describe('src/scripts/concentration/timer.ts — defaults & bounds', () => {
       assert.equal(s.config.longbreak, 90);
       assert.equal(s.config.cyclesBeforeLong, 1);
       assert.equal(s.phase, 'focus');
+      assert.equal(s.display, 'ring');
       assert.equal(s.cycles, 0);
       assert.equal(s.remaining, phaseDuration(s, 'focus'));
+
+      env.localStorage.setItem(KEYS.timer, JSON.stringify({ display: 'minimal' }));
+      assert.equal(loadTimer().display, 'minimal');
+
+      env.localStorage.setItem(KEYS.timer, JSON.stringify({ display: 'bogus' }));
+      assert.equal(loadTimer().display, 'ring');
     } finally {
       env.restore();
     }

@@ -3,7 +3,7 @@ import Window from './Window.astro';
 ---
 
 <Window id="timer" title="Timer" subtitle="concentration / pause" icon="timer" x={48} y={84} width={392} height={478} open={true} tone="focus">
-  <div class="conc-timer" data-timer>
+  <div class="conc-timer" data-timer data-display="ring">
     <div class="conc-timer__phases" role="tablist" aria-label="Phase">
       <button class="conc-seg" type="button" data-timer-phase="focus" role="tab" aria-selected="true">Concentration</button>
       <button class="conc-seg" type="button" data-timer-phase="break" role="tab" aria-selected="false">Pause</button>
@@ -16,9 +16,19 @@ import Window from './Window.astro';
         <circle class="conc-timer__ring-fg" cx="60" cy="60" r="54" data-timer-ring />
       </svg>
       <div class="conc-timer__center">
-        <output class="conc-timer__time" data-timer-time>20:00</output>
+        <output class="conc-timer__time" data-timer-time><span class="conc-timer__part" data-timer-mm>20</span><span class="conc-timer__sep">:</span><span class="conc-timer__part" data-timer-ss>00</span></output>
         <span class="conc-timer__state" data-timer-state>Prêt</span>
+        <div class="conc-timer__bar" aria-hidden="true">
+          <span class="conc-timer__bar-fill" data-timer-bar></span>
+        </div>
       </div>
+    </div>
+
+    <div class="conc-segrow conc-timer__styles" role="group" aria-label="Style d'affichage">
+      <button class="conc-seg conc-seg--sm" type="button" data-timer-display="ring" aria-pressed="true">Anneau</button>
+      <button class="conc-seg conc-seg--sm" type="button" data-timer-display="minimal" aria-pressed="false">Épuré</button>
+      <button class="conc-seg conc-seg--sm" type="button" data-timer-display="bar" aria-pressed="false">Barre</button>
+      <button class="conc-seg conc-seg--sm" type="button" data-timer-display="flip" aria-pressed="false">Cadran</button>
     </div>
 
     <div class="conc-timer__controls">

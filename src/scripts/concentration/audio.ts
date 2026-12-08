@@ -1,7 +1,8 @@
 /**
- * Moteur audio de concentration — 100 % procédural (Web Audio API).
- * Aucun fichier externe : aucun risque de 404, boucles parfaites, latence nulle.
+ * Moteur audio de concentration : ambiances enregistrées (Web Audio API)
+ * avec repli procédural, plus bruits et fréquences synthétisés.
  */
+import { url } from '../../utils/url';
 
 export type TrackId =
   | 'rain'
@@ -27,14 +28,16 @@ export interface TrackDef {
   group: TrackGroup;
   /** volume relatif par défaut du moteur (0-1) */
   trim: number;
+  /** chemin du fichier audio enregistré (dans public/) */
+  sample?: string;
 }
 
 export const TRACKS: TrackDef[] = [
-  { id: 'rain', label: 'Pluie douce', hint: 'averses fines & gouttes', group: 'nature', trim: 0.9 },
-  { id: 'fire', label: 'Feu de cheminée', hint: 'crépitements & chaleur', group: 'nature', trim: 0.85 },
-  { id: 'wind', label: 'Vent en forêt', hint: 'feuilles & souffle', group: 'nature', trim: 0.8 },
-  { id: 'waves', label: 'Vagues', hint: 'ressac lent', group: 'nature', trim: 0.9 },
-  { id: 'cafe', label: 'Café / bibliothèque', hint: 'rumeur feutrée', group: 'nature', trim: 0.7 },
+  { id: 'rain', label: 'Pluie douce', hint: 'averses fines & gouttes', group: 'nature', trim: 0.9, sample: '/concentration/audio/rain.mp3' },
+  { id: 'fire', label: 'Feu de cheminée', hint: 'crépitements & chaleur', group: 'nature', trim: 0.85, sample: '/concentration/audio/fire.mp3' },
+  { id: 'wind', label: 'Vent en forêt', hint: 'feuilles & souffle', group: 'nature', trim: 0.8, sample: '/concentration/audio/wind.mp3' },
+  { id: 'waves', label: 'Vagues', hint: 'ressac lent', group: 'nature', trim: 0.9, sample: '/concentration/audio/waves.mp3' },
+  { id: 'cafe', label: 'Café / bibliothèque', hint: 'rumeur feutrée', group: 'nature', trim: 0.7, sample: '/concentration/audio/cafe.mp3' },
   { id: 'brown', label: 'Bruit brun', hint: 'grave, enveloppant', group: 'bruit', trim: 0.75 },
   { id: 'pink', label: 'Bruit rose', hint: 'équilibré, doux', group: 'bruit', trim: 0.55 },
   { id: 'white', label: 'Bruit blanc', hint: 'masque les distractions', group: 'bruit', trim: 0.4 },
@@ -93,6 +96,8 @@ class AudioEngine {
   private master: GainNode | null = null;
   private analyser: AnalyserNode | null = null;
   private noiseCache = new Map<string, AudioBuffer>();
+  private sampleCache = new Map<TrackId, AudioBuffer>();
+  private trackGen = new Map<TrackId, number>();
   private live = new Map<TrackId, LiveTrack>();
 
   volumes: Record<TrackId, number> = {} as Record<TrackId, number>;
@@ -568,6 +573,17 @@ class AudioEngine {
     return this.live.has(id);
   }
 
+  private async loadSample(id: TrackId, path: string, ctx: AudioContext): Promise<AudioBuffer> {
+    const cached = this.sampleCache.get(id);
+    if (cached) return cached;
+    const res = await fetch(url(path));
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const arr = await res.arrayBuffer();
+    const buf = await ctx.decodeAudioData(arr);
+    this.sampleCache.set(id, buf);
+    return buf;
+  }
+
   async startTrack(id: TrackId): Promise<void> {
     const ctx = await this.ensureContext();
     if (!ctx || !this.master || this.live.has(id)) return;
@@ -579,6 +595,46 @@ class AudioEngine {
     gain.gain.setValueAtTime(0.0001, now);
     gain.gain.setTargetAtTime(this.gainFor(id), now, 0.05);
     gain.connect(this.master);
+
+    const gen = (this.trackGen.get(id) ?? 0) + 1;
+    this.trackGen.set(id, gen);
+
+    if (def.sample) {
+      let innerStop: StopFn = () => {};
+      this.live.set(id, {
+        gain,
+        stop: () => {
+          this.trackGen.set(id, (this.trackGen.get(id) ?? 0) + 1);
+          innerStop();
+        },
+      });
+      this.persist();
+
+      void (async () => {
+        try {
+          const buf = await this.loadSample(id, def.sample as string, ctx);
+          if (!this.live.has(id) || this.trackGen.get(id) !== gen) return;
+          const src = ctx.createBufferSource();
+          src.buffer = buf;
+          src.loop = true;
+          src.connect(gain);
+          src.start(0);
+          innerStop = () => {
+            try {
+              src.stop();
+              src.disconnect();
+            } catch {
+              /* noop */
+            }
+          };
+        } catch {
+          if (!this.live.has(id) || this.trackGen.get(id) !== gen) return;
+          innerStop = this.build(id, gain);
+        }
+      })();
+      return;
+    }
+
     const stop = this.build(id, gain);
     this.live.set(id, { gain, stop });
     this.persist();
@@ -587,6 +643,7 @@ class AudioEngine {
   stopTrack(id: TrackId): void {
     const entry = this.live.get(id);
     if (!entry) return;
+    this.trackGen.set(id, (this.trackGen.get(id) ?? 0) + 1);
     this.live.delete(id);
     const ctx = this.ctx;
     if (ctx) {
