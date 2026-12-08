@@ -20,6 +20,13 @@ import {
   getResolvedTheme,
   installThemeStorageSync,
 } from '../../utils/theme';
+import {
+  applyAmbianceToDOM,
+  fetchUserAmbianceColor,
+  getCachedAccountAmbianceColor,
+  getCurrentSession,
+  normalizeAmbianceColor,
+} from '../../utils/supabase';
 
 function readWindowDefaults(): Map<string, WindowDefaults> {
   const map = new Map<string, WindowDefaults>();
@@ -233,6 +240,29 @@ export function boot(): void {
   window.addEventListener(THEME_CHANGE_EVENT, syncThemeBtn);
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', syncThemeBtn);
   syncThemeBtn();
+
+  /* ---------- couleur d'ambiance globale (compte Marges) ---------- */
+
+  applyAmbianceToDOM(getCachedAccountAmbianceColor());
+  void (async () => {
+    try {
+      const session = await getCurrentSession();
+      if (!session?.user) {
+        applyAmbianceToDOM('default');
+        return;
+      }
+      applyAmbianceToDOM(normalizeAmbianceColor(session.user.user_metadata?.ambiance_color));
+      await fetchUserAmbianceColor().catch(() => {});
+    } catch {
+      /* hors-ligne ou non configuré : on conserve l'état en cache */
+    }
+  })();
+
+  window.addEventListener('storage', (ev) => {
+    if (ev.key === null || (ev.key.startsWith('sb-') && ev.key.endsWith('-auth-token'))) {
+      applyAmbianceToDOM(getCachedAccountAmbianceColor());
+    }
+  });
 
   /* ---------- raccourcis clavier ---------- */
 

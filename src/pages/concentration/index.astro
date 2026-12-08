@@ -28,7 +28,7 @@ import StatsApp from '../../components/concentration/StatsApp.astro';
     <meta name="theme-color" content="#121110" media="(prefers-color-scheme: dark)" />
     <title>Concentration — Marges</title>
 
-    <!-- Anti-flash : applique le thème enregistré avant le premier rendu.
+    <!-- Anti-flash : applique le thème et la couleur d'ambiance avant le premier rendu.
          Sans choix manuel, on suit `prefers-color-scheme` (aucun attribut). -->
     <script is:inline>
       (function () {
@@ -43,6 +43,30 @@ import StatsApp from '../../components/concentration/StatsApp.astro';
             document.documentElement.dataset.theme = pref;
             var meta = document.querySelector('meta[name="color-scheme"]');
             if (meta) meta.setAttribute('content', pref);
+          }
+        } catch (e) {}
+        try {
+          var ALLOWED_AMBIANCES = ['rose', 'vert', 'bleu', 'lavande', 'peche', 'citron', 'menthe'];
+          var ambiance = null;
+          for (var i = 0; i < localStorage.length; i++) {
+            var k = localStorage.key(i);
+            if (k && k.indexOf('sb-') === 0 && k.indexOf('-auth-token') !== -1) {
+              var raw = localStorage.getItem(k);
+              if (raw) {
+                var parsed = JSON.parse(raw);
+                var u = (parsed && parsed.user) || (parsed && parsed.currentSession && parsed.currentSession.user);
+                var col = u && u.user_metadata && u.user_metadata.ambiance_color;
+                if (col && typeof col === 'string' && ALLOWED_AMBIANCES.indexOf(col) !== -1) {
+                  ambiance = col;
+                  break;
+                }
+              }
+            }
+          }
+          if (ambiance) {
+            document.documentElement.dataset.ambiance = ambiance;
+          } else {
+            delete document.documentElement.dataset.ambiance;
           }
         } catch (e) {}
       })();

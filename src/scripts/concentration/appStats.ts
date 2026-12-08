@@ -73,6 +73,12 @@ export function initStats(): { refresh(): void } {
   }
   window.addEventListener(THEME_CHANGE_EVENT, () => window.requestAnimationFrame(drawSpark));
   window.matchMedia?.('(prefers-color-scheme: dark)').addEventListener('change', () => window.requestAnimationFrame(drawSpark));
+  if (typeof MutationObserver !== 'undefined') {
+    new MutationObserver(() => window.requestAnimationFrame(drawSpark)).observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-theme', 'data-ambiance'],
+    });
+  }
   document.addEventListener('conc:stats', refresh);
   document.addEventListener('conc:timer-complete', refresh);
   document.addEventListener('conc:focus', () => window.setTimeout(drawSpark, 60));

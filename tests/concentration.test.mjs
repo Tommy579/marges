@@ -1,6 +1,8 @@
 import { describe, it, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { loadProjectModule, closeAllViteServers } from './helpers/loadModule.mjs';
+import fs from 'node:fs';
+import path from 'node:path';
+import { loadProjectModule, closeAllViteServers, PROJECT_ROOT } from './helpers/loadModule.mjs';
 import { installBrowserEnv } from './helpers/browserEnv.mjs';
 
 after(async () => {
@@ -127,6 +129,23 @@ describe('src/scripts/concentration/timer.ts — defaults & bounds', () => {
       assert.equal(loadTimer().display, 'ring');
     } finally {
       env.restore();
+    }
+  });
+});
+
+describe('concentration global ambiance sync', () => {
+  it('index.astro anti-flash validates ambiance_color against the allowlist and CSS covers all 7 ambiances in dark & light', () => {
+    const astro = fs.readFileSync(path.join(PROJECT_ROOT, 'src/pages/concentration/index.astro'), 'utf8');
+    const css = fs.readFileSync(path.join(PROJECT_ROOT, 'src/styles/concentration.css'), 'utf8');
+    const ambiances = ['rose', 'vert', 'bleu', 'lavande', 'peche', 'citron', 'menthe'];
+
+    assert.ok(astro.includes('ambiance_color'), 'index.astro should read user_metadata.ambiance_color');
+    assert.ok(astro.includes('ALLOWED_AMBIANCES'), 'index.astro should validate against ALLOWED_AMBIANCES');
+    for (const a of ambiances) {
+      assert.ok(astro.includes(`'${a}'`), `index.astro allowlist missing ${a}`);
+      assert.ok(css.includes(`:root[data-ambiance='${a}']`), `concentration.css missing dark rule for ${a}`);
+      assert.ok(css.includes(`:root[data-theme='light'][data-ambiance='${a}']`), `concentration.css missing light rule for ${a}`);
+      assert.ok(css.includes(`:root:not([data-theme='dark'])[data-ambiance='${a}']`), `concentration.css missing auto-light rule for ${a}`);
     }
   });
 });

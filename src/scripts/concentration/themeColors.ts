@@ -32,6 +32,12 @@ function ensureCacheInvalidation(): void {
   listenersInstalled = true;
   window.addEventListener(THEME_CHANGE_EVENT, invalidateThemeColorCache);
   window.matchMedia?.('(prefers-color-scheme: dark)').addEventListener('change', invalidateThemeColorCache);
+  if (typeof MutationObserver !== 'undefined' && typeof document !== 'undefined') {
+    new MutationObserver(() => invalidateThemeColorCache()).observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-theme', 'data-ambiance'],
+    });
+  }
 }
 
 function parseColor(color: string): Rgb | string {
