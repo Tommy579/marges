@@ -1,13 +1,15 @@
 ---
+import ConcIcon, { type ConcIconName } from './ConcIcon.astro';
+
 /** Dock / barre d'applications. Les libellés d'état sont pilotés par windows.ts */
-const apps = [
-  { id: 'timer', label: 'Timer', icon: '⏱', desc: 'Pomodoro 20/5' },
-  { id: 'audio', label: 'Mixeur', icon: '◍', desc: 'Sons & fréquences' },
-  { id: 'scenes', label: 'Scènes', icon: '❖', desc: 'Ambiances & YouTube' },
-  { id: 'tasks', label: 'Tâches', icon: '✓', desc: 'Gestionnaire' },
-  { id: 'notes', label: 'Notes', icon: '✎', desc: 'Carnet éditorial' },
-  { id: 'breath', label: 'Respiration', icon: '◌', desc: 'Cohérence cardiaque' },
-  { id: 'stats', label: 'Stats', icon: '◑', desc: 'Bilan & citations' },
+const apps: { id: ConcIconName; label: string; desc: string }[] = [
+  { id: 'timer', label: 'Timer', desc: 'Pomodoro 20/5' },
+  { id: 'audio', label: 'Mixeur', desc: 'Sons & fréquences' },
+  { id: 'scenes', label: 'Scènes', desc: 'Ambiances & YouTube' },
+  { id: 'tasks', label: 'Tâches', desc: 'Gestionnaire' },
+  { id: 'notes', label: 'Notes', desc: 'Carnet éditorial' },
+  { id: 'breath', label: 'Respiration', desc: 'Cohérence cardiaque' },
+  { id: 'stats', label: 'Stats', desc: 'Bilan & citations' },
 ];
 ---
 
@@ -23,7 +25,9 @@ const apps = [
           aria-pressed="false"
           title={`${app.label} — ${app.desc}`}
         >
-          <span class="conc-dock__glyph" aria-hidden="true">{app.icon}</span>
+          <span class="conc-dock__glyph" aria-hidden="true">
+            <ConcIcon name={app.id} size={20} class="conc-dock__svg" />
+          </span>
           <span class="conc-dock__text">{app.label}</span>
           <span class="conc-dock__dot" aria-hidden="true"></span>
           <span class="conc-dock__tip" role="tooltip">{app.label} — {app.desc}</span>

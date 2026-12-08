@@ -3,6 +3,8 @@ import { PATTERNS, PHASE_LABEL, loadBreathing, saveBreathing } from './breathing
 import { audio } from './audio';
 import { el, on } from './store';
 
+const PHASE_CLASSES = ['is-inhale', 'is-hold', 'is-exhale', 'is-holdOut'] as const;
+
 export function initBreathing(): void {
   const root = el<HTMLElement>('[data-breath]');
   if (!root) return;
@@ -30,7 +32,9 @@ export function initBreathing(): void {
     const s = p.steps[step % p.steps.length];
     if (!s) return;
     remaining = s.seconds;
-    root!.className = `conc-breath is-${s.phase}`;
+    root!.classList.remove(...PHASE_CLASSES);
+    root!.classList.add(`is-${s.phase}`);
+    root!.style.setProperty('--breath-dur', `${s.seconds}s`);
     if (orbLabel) orbLabel.textContent = PHASE_LABEL[s.phase];
     if (hint) hint.textContent = p.hint;
     if (countOut) countOut.textContent = String(Math.ceil(remaining));
@@ -40,7 +44,7 @@ export function initBreathing(): void {
 
   function tick(ts: number): void {
     if (!running) return;
-    const dt = (ts - lastTs) / 1000;
+    const dt = Math.min(0.25, Math.max(0, (ts - lastTs) / 1000));
     lastTs = ts;
     remaining -= dt;
     if (countOut) countOut.textContent = String(Math.max(1, Math.ceil(remaining)));
@@ -61,17 +65,18 @@ export function initBreathing(): void {
     step = 0;
     cycles = 0;
     void audio.ensureContext();
+    root!.classList.add('is-running');
     applyStep();
     lastTs = performance.now();
     raf = requestAnimationFrame(tick);
     if (toggleBtn) toggleBtn.textContent = 'Arrêter';
-    root!.classList.add('is-running');
   }
 
   function stop(): void {
     running = false;
     cancelAnimationFrame(raf);
-    root!.className = 'conc-breath';
+    root!.classList.remove('is-running', ...PHASE_CLASSES);
+    root!.style.removeProperty('--breath-dur');
     if (orbLabel) orbLabel.textContent = 'Prêt';
     if (countOut) countOut.textContent = '';
     if (toggleBtn) toggleBtn.textContent = 'Commencer';
@@ -81,7 +86,9 @@ export function initBreathing(): void {
     patternId = id;
     saveBreathing({ pattern: id, running: false });
     root!.querySelectorAll<HTMLButtonElement>('[data-breath-pattern]').forEach((b) => {
-      b.classList.toggle('is-active', b.dataset.breathPattern === id);
+      const active = b.dataset.breathPattern === id;
+      b.classList.toggle('is-active', active);
+      b.setAttribute('aria-pressed', active ? 'true' : 'false');
     });
     if (hint) hint.textContent = pattern().hint;
     if (running) {

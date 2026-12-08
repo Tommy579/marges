@@ -28,7 +28,12 @@ export function parseYouTubeId(input: string): string | null {
       const id = url.pathname.split('/').filter(Boolean)[0];
       return id && /^[a-zA-Z0-9_-]{11}$/.test(id) ? id : null;
     }
-    if (host.endsWith('youtube.com') || host.endsWith('youtube-nocookie.com')) {
+    if (
+      host === 'youtube.com' ||
+      host.endsWith('.youtube.com') ||
+      host === 'youtube-nocookie.com' ||
+      host.endsWith('.youtube-nocookie.com')
+    ) {
       const v = url.searchParams.get('v');
       if (v && /^[a-zA-Z0-9_-]{11}$/.test(v)) return v;
       const parts = url.pathname.split('/').filter(Boolean);
@@ -69,7 +74,10 @@ export type YtCommand = 'playVideo' | 'pauseVideo' | 'mute' | 'unMute' | 'setVol
 export function ytCommand(iframe: HTMLIFrameElement | null, func: YtCommand, args: unknown[] = []): void {
   if (!iframe) return;
   try {
-    iframe.contentWindow?.postMessage(JSON.stringify({ event: 'command', func, args }), '*');
+    iframe.contentWindow?.postMessage(
+      JSON.stringify({ event: 'command', func, args }),
+      'https://www.youtube-nocookie.com',
+    );
   } catch {
     /* noop — iframe cross-origin non prête */
   }

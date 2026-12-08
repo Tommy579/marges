@@ -12,12 +12,13 @@ import { initStats } from './appStats';
 import { initTasks } from './appTasks';
 import { initTimer } from './appTimer';
 import { audio } from './audio';
-import { KEYS, clamp, el, els, formatClock, on, readJSON, writeJSON } from './store';
+import { KEYS, el, els, formatClock, on, readJSON, writeJSON } from './store';
 import { WindowManager, type WindowDefaults } from './windows';
 import {
   THEME_CHANGE_EVENT,
   applyThemePreference,
   getResolvedTheme,
+  installThemeStorageSync,
 } from '../../utils/theme';
 
 function readWindowDefaults(): Map<string, WindowDefaults> {
@@ -45,11 +46,6 @@ export function boot(): void {
 
   const wm = new WindowManager(desk, KEYS.windows);
 
-  const dock = el<HTMLElement>('[data-conc-dock]');
-  if (dock) {
-    wm.setDockReserved(dock.offsetHeight + 12 || 96);
-  }
-
   /* ---------- enregistrement des fenêtres ---------- */
 
   const defaults = readWindowDefaults();
@@ -61,6 +57,11 @@ export function boot(): void {
     if (!id) return;
     const bar = node.querySelector<HTMLElement>('[data-win-drag]');
     on(bar, 'pointerdown', (ev) => wm.startDrag(id, ev as PointerEvent));
+    on(bar, 'dblclick', (ev) => {
+      const target = ev.target as HTMLElement | null;
+      if (target?.closest('[data-win-close], [data-win-min], [data-win-zoom]')) return;
+      wm.toggleMaximize(id);
+    });
     on(node.querySelector('[data-win-close]'), 'click', () => wm.close(id));
     on(node.querySelector('[data-win-min]'), 'click', () => wm.minimize(id));
     on(node.querySelector('[data-win-zoom]'), 'click', () => wm.toggleMaximize(id));
@@ -70,17 +71,18 @@ export function boot(): void {
         if (edge) wm.startResize(id, edge, ev as PointerEvent);
       });
     });
-    // clic dans la fenêtre → premier plan
-    on(node, 'pointerdown', () => {
-      const state = wm.get(id);
-      if (state && state.zIndex !== Math.max(...wm.all().map((s) => s.zIndex))) wm.focus(id);
+    // clic dans la fenêtre → premier plan (hors feux macOS)
+    on(node, 'pointerdown', (ev) => {
+      const target = ev.target as HTMLElement | null;
+      if (target?.closest('[data-win-close], [data-win-min], [data-win-zoom]')) return;
+      wm.focus(id);
     });
-    // marque visuelle du focus
+    // marque visuelle du focus clavier
     on(node, 'focusin', () => wm.focus(id));
   });
 
   document.addEventListener('conc:focus', (ev) => {
-    const id = (ev as CustomEvent<{ id: string }>).detail?.id;
+    const id = (ev as CustomEvent<{ id: string | null }>).detail?.id ?? null;
     els('[data-window]').forEach((n) => {
       n.classList.toggle('is-focused', (n as HTMLElement).dataset.window === id);
     });
@@ -96,14 +98,17 @@ export function boot(): void {
       if (!state) return;
       if (!state.open) wm.open(id);
       else if (state.minimized) wm.restore(id);
-      else if (state.zIndex === Math.max(...wm.all().map((s) => s.zIndex))) wm.minimize(id);
-      else wm.focus(id);
+      else {
+        const visible = wm.all().filter((s) => s.open && !s.minimized);
+        const topZ = visible.reduce((m, s) => Math.max(m, s.zIndex), 0);
+        if (state.zIndex === topZ) wm.minimize(id);
+        else wm.focus(id);
+      }
     });
-    // double-clic : agrandir / restaurer
-    on(btn, 'dblclick', () => wm.toggleMaximize(id));
   });
 
   wm.paintAll();
+  wm.focusTopmost();
 
   /* ---------- applications ---------- */
 
@@ -119,19 +124,20 @@ export function boot(): void {
     timer.refreshStats();
   });
   on(window, 'resize', () => {
-    wm.reflow();
     renderClock();
   });
 
   /* ---------- horloge ---------- */
 
   const clock = el<HTMLTimeElement>('[data-top-clock]');
+  let clockTimer = 0;
   function renderClock(): void {
     if (!clock) return;
+    window.clearTimeout(clockTimer);
     const now = new Date();
     clock.textContent = formatClock(now);
     clock.setAttribute('datetime', now.toISOString());
-    window.setTimeout(renderClock, 60_000 - (now.getSeconds() * 1000 + now.getMilliseconds()));
+    clockTimer = window.setTimeout(renderClock, 60_000 - (now.getSeconds() * 1000 + now.getMilliseconds()));
   }
   renderClock();
 
@@ -142,7 +148,7 @@ export function boot(): void {
   const zenExitBtn = el<HTMLButtonElement>('[data-act="zen-exit"]');
   const zenLabel = zenBtn?.querySelector<HTMLElement>('.conc-iconbtn__label');
 
-  function applyZen(next: boolean): void {
+  function applyZen(next: boolean, initial = false): void {
     zen = next;
     document.body.classList.toggle('is-zen', zen);
     zenBtn?.setAttribute('aria-pressed', zen ? 'true' : 'false');
@@ -153,10 +159,10 @@ export function boot(): void {
     zenExitBtn?.setAttribute('aria-hidden', zen ? 'false' : 'true');
     zenExitBtn?.setAttribute('tabindex', zen ? '0' : '-1');
     // une entrée/sortie de Zen change la hauteur du bureau : on recadre
-    wm.reflow();
+    if (!initial || zen) wm.reflow();
     writeJSON(KEYS.zen, zen);
   }
-  applyZen(zen);
+  applyZen(zen, true);
   on(zenBtn, 'click', () => applyZen(!zen));
   on(zenExitBtn, 'click', () => applyZen(false));
 
@@ -223,6 +229,7 @@ export function boot(): void {
   }
 
   on(themeBtn, 'click', toggleTheme);
+  installThemeStorageSync();
   window.addEventListener(THEME_CHANGE_EVENT, syncThemeBtn);
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', syncThemeBtn);
   syncThemeBtn();
@@ -267,9 +274,14 @@ export function boot(): void {
 
       const typing = isTyping(ev.target);
       if (typing) return;
+      if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
+
+      const targetEl = ev.target as HTMLElement | null;
+      const isInteractive = Boolean(targetEl?.closest('button, a, summary, [role="tab"], [role="button"]'));
 
       const key = ev.key.toLowerCase();
       if (key === ' ' || ev.code === 'Space') {
+        if (isInteractive) return;
         ev.preventDefault();
         timer.toggle();
         return;
@@ -322,11 +334,9 @@ export function boot(): void {
   /* ---------- persistance à la fermeture ---------- */
 
   on(window, 'pagehide', () => {
-    scenes.state;
     document.dispatchEvent(new CustomEvent('conc:pagehide'));
   });
 
   // expose un point d'entrée de debug minimal
   (window as unknown as { __conc?: unknown }).__conc = { wm, timer, tasks, stats, scenes, audio };
-  void clamp;
 }

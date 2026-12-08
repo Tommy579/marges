@@ -15,7 +15,7 @@ export interface StatsBundle {
 export const QUOTES: { text: string; author: string }[] = [
   { text: "L'attention est la plus rare et la plus pure forme de générosité.", author: 'Simone Weil' },
   { text: 'La concentration, c’est l’art de revenir, sans cesse, sans se juger.', author: 'Marges' },
-  { text: 'Ce que nous appelons commencement est souvent le plus souvent une reprise.', author: 'Marges' },
+  { text: 'Ce que nous appelons commencement est le plus souvent une reprise.', author: 'Marges' },
   { text: 'Il ne s’agit pas d’aller vite, mais de ne pas se perdre.', author: 'Marges' },
   { text: 'Le calme n’est pas l’absence de bruit, c’est la présence de soi.', author: 'Marges' },
   { text: 'Une heure de travail profond vaut mieux qu’une journée de dispersion.', author: 'Marges' },
@@ -74,14 +74,31 @@ export function setTasksDone(count: number): void {
   save(bundle);
 }
 
+export function adjustTasksDone(delta: number): DayStats {
+  const bundle = load();
+  const key = todayKey();
+  const day = bundle.days[key] ?? { date: key, focusSeconds: 0, cycles: 0, tasksDone: 0 };
+  day.tasksDone = Math.max(0, day.tasksDone + Math.round(delta));
+  bundle.days[key] = day;
+  save(bundle);
+  return day;
+}
+
 export function allDays(): DayStats[] {
   const bundle = load();
   return Object.values(bundle.days).sort((a, b) => a.date.localeCompare(b.date));
 }
 
-export function weekTotal(): number {
-  const days = allDays().slice(-7);
-  return days.reduce((acc, d) => acc + d.focusSeconds, 0);
+export function weekTotal(refDate = new Date()): number {
+  const bundle = load();
+  let sum = 0;
+  for (let i = 0; i < 7; i++) {
+    const d = new Date(refDate.getFullYear(), refDate.getMonth(), refDate.getDate() - i);
+    const key = todayKey(d);
+    const entry = bundle.days[key];
+    if (entry) sum += entry.focusSeconds;
+  }
+  return sum;
 }
 
 export function quoteOfDay(): { text: string; author: string } {

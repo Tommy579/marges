@@ -3,7 +3,7 @@ import Window from './Window.astro';
 import { PATTERNS } from '../../scripts/concentration/breathing';
 ---
 
-<Window id="breath" title="Respiration" subtitle="cohérence cardiaque" icon="◌" x={560} y={220} width={324} height={392} open={false} tone="break">
+<Window id="breath" title="Respiration" subtitle="cohérence cardiaque" icon="breath" x={560} y={220} width={324} height={392} open={false} tone="break">
   <div class="conc-breath" data-breath>
     <div class="conc-breath__picker" role="group" aria-label="Protocole de respiration">
       {PATTERNS.map((p) => (

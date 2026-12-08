@@ -60,6 +60,16 @@ export function initScenes(): ScenesApi {
       muteBtn.setAttribute('aria-pressed', state.ytMuted ? 'true' : 'false');
       muteBtn.textContent = state.ytMuted ? 'Muet' : 'Son';
     }
+    const playBtn = document.querySelector<HTMLButtonElement>('[data-yt-playpause]');
+    if (playBtn) {
+      playBtn.setAttribute('aria-pressed', state.ytPlaying ? 'true' : 'false');
+      playBtn.textContent = state.ytPlaying ? 'Pause' : 'Lecture';
+    }
+    document.querySelectorAll<HTMLButtonElement>('[data-yt-preset]').forEach((b) => {
+      const active = Boolean(state.youtubeId && b.dataset.ytPreset === state.youtubeId);
+      b.classList.toggle('is-active', active);
+      b.setAttribute('aria-pressed', active ? 'true' : 'false');
+    });
   }
 
   /* ---------- YouTube ---------- */
@@ -78,11 +88,14 @@ export function initScenes(): ScenesApi {
       return;
     }
     state.youtubeId = id;
-    const muted = opts.mute ?? state.ytMuted;
+    if (opts.mute !== undefined) state.ytMuted = opts.mute;
+    const muted = state.ytMuted;
     state.mode = 'youtube';
+    let alreadyLoaded = true;
     if (iframe) {
       // on ne recharge l'iframe que si l'ID a réellement changé (ou pas encore chargé)
       if (iframe.dataset.loadedId !== id) {
+        alreadyLoaded = false;
         iframe.src = embedUrl(id, { mute: muted });
         iframe.dataset.loadedId = id;
       }
@@ -92,9 +105,10 @@ export function initScenes(): ScenesApi {
       ytWrap.classList.add('is-live');
     }
     if (canvas) canvas.style.opacity = '0';
+    renderer?.pause();
     persist();
     syncControls();
-    syncYouTubeState();
+    if (alreadyLoaded) syncYouTubeState();
     setStatus(`Vidéo ${id} en cours.`);
   }
 
@@ -107,6 +121,7 @@ export function initScenes(): ScenesApi {
       ytWrap.classList.remove('is-live');
     }
     if (canvas) canvas.style.opacity = '1';
+    renderer?.start();
     if (showScene) {
       state.mode = 'scene';
       persist();
@@ -127,9 +142,12 @@ export function initScenes(): ScenesApi {
       iframe.src = 'about:blank';
       delete iframe.dataset.loadedId;
     }
-    if (ytWrap) ytWrap.classList.remove('is-live');
+    if (ytWrap) {
+      ytWrap.classList.remove('is-live');
+    }
     if (canvas) canvas.style.opacity = '1';
     renderer?.setScene(id);
+    renderer?.start();
     syncControls();
   }
 
@@ -147,7 +165,7 @@ export function initScenes(): ScenesApi {
   // pause du rendu quand l'onglet est caché (économie CPU)
   document.addEventListener('visibilitychange', () => {
     if (!renderer) return;
-    if (document.hidden) renderer.pause();
+    if (document.hidden || (state.mode === 'youtube' && Boolean(state.youtubeId))) renderer.pause();
     else renderer.start();
   });
 

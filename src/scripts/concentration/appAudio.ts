@@ -10,7 +10,6 @@ export interface AudioApi {
 }
 
 export function initAudio(): AudioApi {
-  // racine conservée pour d'éventuelles extensions
   const masterInput = el<HTMLInputElement>('[data-audio-master]');
   const masterOut = el<HTMLOutputElement>('[data-audio-master-out]');
   const muteBtn = el<HTMLButtonElement>('[data-audio-mute]');
@@ -31,6 +30,20 @@ export function initAudio(): AudioApi {
     if (out) out.textContent = String(vol);
   }
 
+  function syncPresets(): void {
+    document.querySelectorAll<HTMLButtonElement>('[data-mix-preset]').forEach((btn) => {
+      const preset = PRESETS.find((p) => p.id === btn.dataset.mixPreset);
+      if (!preset) return;
+      const matches = TRACKS.every((t) => {
+        const expected = preset.volumes[t.id] ?? 0;
+        const actual = audio.isActive(t.id) ? audio.volumes[t.id] : 0;
+        return actual === expected;
+      });
+      btn.classList.toggle('is-active', matches);
+      btn.setAttribute('aria-pressed', matches ? 'true' : 'false');
+    });
+  }
+
   function syncAll(): void {
     for (const t of TRACKS) syncTrack(t.id);
     if (masterInput && document.activeElement !== masterInput) masterInput.value = String(audio.masterVolume);
@@ -38,6 +51,7 @@ export function initAudio(): AudioApi {
     if (muteBtn) muteBtn.setAttribute('aria-pressed', audio.muted ? 'true' : 'false');
     if (muteLabel) muteLabel.textContent = audio.muted ? 'Son coupé' : 'Muet';
     syncTopBar();
+    syncPresets();
   }
 
   function syncTopBar(): void {
@@ -72,10 +86,12 @@ export function initAudio(): AudioApi {
       if (out) out.textContent = String(v);
       audio.setVolume(id, v);
       if (v > 0 && !audio.isActive(id)) {
-        void audio.startTrack(id).then(() => syncTrack(id));
+        void audio.startTrack(id).then(() => syncAll());
       } else if (v === 0 && audio.isActive(id)) {
         audio.stopTrack(id);
-        syncTrack(id);
+        syncAll();
+      } else {
+        syncPresets();
       }
     });
     on(input, 'change', () => syncAll());
@@ -104,8 +120,7 @@ export function initAudio(): AudioApi {
   });
 
   on(el('[data-audio-stopall]'), 'click', () => {
-    audio.stopAll();
-    for (const t of TRACKS) audio.volumes[t.id] = 0;
+    audio.stopAll(true);
     syncAll();
   });
 
@@ -116,22 +131,25 @@ export function initAudio(): AudioApi {
       const preset = PRESETS.find((p) => p.id === btn.dataset.mixPreset);
       if (!preset) return;
       await audio.ensureContext();
-      audio.applyPreset(preset.volumes);
-      window.setTimeout(syncAll, 30);
+      await audio.applyPreset(preset.volumes);
+      syncAll();
     });
   });
 
   /* ---------- visualiseur ---------- */
 
   const viz = el<HTMLCanvasElement>('[data-audio-viz]');
-  let vctx: CanvasRenderingContext2D | null = null;
-  if (viz) vctx = viz.getContext('2d');
+  const vizWrap = viz?.parentElement ?? null;
+  const vctx = viz ? viz.getContext('2d') : null;
   let vizRaf = 0;
+  let freqData: Uint8Array<ArrayBuffer> | null = null;
 
   function sizeViz(): void {
     if (!viz) return;
+    const w = viz.clientWidth;
+    if (w <= 0) return;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    viz.width = Math.floor(viz.clientWidth * dpr);
+    viz.width = Math.floor(w * dpr);
     viz.height = Math.floor(34 * dpr);
     vctx?.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
@@ -140,6 +158,7 @@ export function initAudio(): AudioApi {
     vizRaf = requestAnimationFrame(drawViz);
     if (!viz || !vctx) return;
     const w = viz.clientWidth;
+    if (w <= 0) return;
     const h = 34;
     vctx.clearRect(0, 0, w, h);
     const analyser = audio.getAnalyser();
@@ -153,11 +172,13 @@ export function initAudio(): AudioApi {
       }
       return;
     }
-    const data = new Uint8Array(analyser.frequencyBinCount);
-    analyser.getByteFrequencyData(data);
+    if (!freqData || freqData.length !== analyser.frequencyBinCount) {
+      freqData = new Uint8Array(new ArrayBuffer(analyser.frequencyBinCount));
+    }
+    analyser.getByteFrequencyData(freqData);
     for (let i = 0; i < bars; i++) {
-      const idx = Math.floor(Math.pow(i / bars, 1.5) * (data.length * 0.55));
-      const v = data[idx] / 255;
+      const idx = Math.floor(Math.pow(i / bars, 1.5) * (freqData.length * 0.55));
+      const v = freqData[idx] / 255;
       const bh = Math.max(1.5, v * h * 0.92);
       vctx.fillStyle = audio.muted
         ? themeColorAlpha('--c-muted', 0.22)
@@ -169,13 +190,17 @@ export function initAudio(): AudioApi {
   if (viz) {
     sizeViz();
     window.addEventListener('resize', sizeViz);
+    if (vizWrap && typeof ResizeObserver !== 'undefined') {
+      new ResizeObserver(() => sizeViz()).observe(vizWrap);
+    }
     drawViz();
   }
 
   document.addEventListener('visibilitychange', () => {
     if (!viz) return;
-    if (document.hidden) cancelAnimationFrame(vizRaf);
-    else {
+    cancelAnimationFrame(vizRaf);
+    vizRaf = 0;
+    if (!document.hidden) {
       drawViz();
     }
   });

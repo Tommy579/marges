@@ -23,6 +23,7 @@ export type WindowDefaults = Omit<WindowState, 'zIndex' | 'prev'>;
 
 interface DragCtx {
   pointerId: number;
+  captureEl: HTMLElement | null;
   startX: number;
   startY: number;
   originX: number;
@@ -33,6 +34,7 @@ interface DragCtx {
 
 interface ResizeCtx {
   pointerId: number;
+  captureEl: HTMLElement | null;
   startX: number;
   startY: number;
   originW: number;
@@ -52,7 +54,7 @@ export class WindowManager {
   private topZ = 40;
   private drag: DragCtx | null = null;
   private resize: ResizeCtx | null = null;
-  private dockReserved = 96;
+  private focusedId: string | null = null;
   private storageKey: string;
 
   constructor(root: HTMLElement, storageKey: string = KEYS.windows) {
@@ -125,14 +127,13 @@ export class WindowManager {
   private bounds(): { x: number; y: number; width: number; height: number } {
     const pad = 8;
     const top = 8;
-    const dock = this.dockReserved;
     const w = this.root.clientWidth || window.innerWidth;
     const h = this.root.clientHeight || window.innerHeight;
     return {
       x: pad,
       y: top,
       width: Math.max(MIN_W, w - pad * 2),
-      height: Math.max(MIN_H, h - top - dock),
+      height: Math.max(MIN_H, h - top - pad),
     };
   }
 
@@ -148,6 +149,9 @@ export class WindowManager {
     s.open = true;
     s.minimized = false;
     if (this.isCompact()) this.constrain(s, true);
+    this.persist();
+    this.paint(id);
+    this.paintDock();
     this.focus(id);
   }
 
@@ -159,6 +163,7 @@ export class WindowManager {
     this.persist();
     this.paint(id);
     this.paintDock();
+    if (this.focusedId === id) this.focusTopmost();
   }
 
   minimize(id: string): void {
@@ -168,6 +173,7 @@ export class WindowManager {
     this.persist();
     this.paint(id);
     this.paintDock();
+    if (this.focusedId === id) this.focusTopmost();
   }
 
   restore(id: string): void {
@@ -176,6 +182,9 @@ export class WindowManager {
     s.minimized = false;
     s.open = true;
     if (this.isCompact()) this.constrain(s, true);
+    this.persist();
+    this.paint(id);
+    this.paintDock();
     this.focus(id);
   }
 
@@ -207,22 +216,42 @@ export class WindowManager {
       s.height = b.height;
       s.maximized = true;
     }
+    this.persist();
+    this.paint(id);
+    this.paintDock();
     this.focus(id);
   }
 
   focus(id: string): void {
     const s = this.states.get(id);
     if (!s) return;
+    let maxZ = this.topZ;
     for (const w of this.states.values()) {
-      if (w.zIndex > this.topZ) this.topZ = w.zIndex;
+      if (w.zIndex > maxZ) maxZ = w.zIndex;
     }
+    this.topZ = maxZ;
+    if (this.focusedId === id && s.open && !s.minimized && s.zIndex === maxZ) return;
+
     s.zIndex = ++this.topZ;
     s.open = true;
     if (s.minimized) s.minimized = false;
+    this.focusedId = id;
     this.persist();
     this.paint(id);
     this.paintDock();
     document.dispatchEvent(new CustomEvent('conc:focus', { detail: { id } }));
+  }
+
+  /** Met à jour la marque de focus sur la fenêtre visible la plus haute. */
+  focusTopmost(): void {
+    let best: WindowState | null = null;
+    for (const w of this.states.values()) {
+      if (w.open && !w.minimized && (!best || w.zIndex > best.zIndex)) {
+        best = w;
+      }
+    }
+    this.focusedId = best?.id ?? null;
+    document.dispatchEvent(new CustomEvent('conc:focus', { detail: { id: this.focusedId } }));
   }
 
   /** Ramène une fenêtre ouverte en dehors des bornes visibles. */
@@ -297,6 +326,7 @@ export class WindowManager {
   private bindGlobal(): void {
     const move = (ev: PointerEvent) => {
       if (this.drag) {
+        if (ev.pointerId !== this.drag.pointerId) return;
         const s = this.states.get(this.dragId ?? '');
         if (!s) return;
         const dx = ev.clientX - this.drag.startX;
@@ -307,6 +337,7 @@ export class WindowManager {
         return;
       }
       if (this.resize) {
+        if (ev.pointerId !== this.resize.pointerId) return;
         const s = this.states.get(this.resizeId ?? '');
         if (!s) return;
         const dx = ev.clientX - this.resize.startX;
@@ -338,11 +369,29 @@ export class WindowManager {
       }
     };
 
-    const finish = () => {
-      if (this.drag || this.resize) {
+    const finish = (ev?: Event) => {
+      const pid = ev && 'pointerId' in ev ? (ev as PointerEvent).pointerId : null;
+      if (this.drag && (pid === null || pid === this.drag.pointerId)) {
+        try {
+          this.drag.captureEl?.releasePointerCapture?.(this.drag.pointerId);
+        } catch {
+          /* noop */
+        }
         this.drag = null;
+        this.dragId = null;
+        document.body.classList.remove('conc-dragging');
+        this.persist();
+      }
+      if (this.resize && (pid === null || pid === this.resize.pointerId)) {
+        try {
+          this.resize.captureEl?.releasePointerCapture?.(this.resize.pointerId);
+        } catch {
+          /* noop */
+        }
         this.resize = null;
-        document.body.classList.remove('conc-dragging', 'conc-resizing');
+        this.resizeId = null;
+        document.body.classList.remove('conc-resizing');
+        delete document.body.dataset.resizeEdge;
         this.persist();
       }
     };
@@ -367,9 +416,11 @@ export class WindowManager {
     this.focus(id);
     if (s.maximized) return;
     const b = this.bounds();
+    const captureEl = ev.currentTarget as HTMLElement | null;
     this.dragId = id;
     this.drag = {
-      pointerId: 0,
+      pointerId: ev.pointerId,
+      captureEl,
       startX: ev.clientX,
       startY: ev.clientY,
       originX: s.x,
@@ -379,7 +430,11 @@ export class WindowManager {
     };
     document.body.classList.add('conc-dragging');
     ev.preventDefault();
-    (ev.currentTarget as HTMLElement).setPointerCapture?.(ev.pointerId);
+    try {
+      captureEl?.setPointerCapture?.(ev.pointerId);
+    } catch {
+      /* noop */
+    }
   }
 
   startResize(id: string, edge: string, ev: PointerEvent): void {
@@ -387,9 +442,11 @@ export class WindowManager {
     if (!s || ev.button !== 0) return;
     this.focus(id);
     if (s.maximized) return;
+    const captureEl = ev.currentTarget as HTMLElement | null;
     this.resizeId = id;
     this.resize = {
-      pointerId: 0,
+      pointerId: ev.pointerId,
+      captureEl,
       startX: ev.clientX,
       startY: ev.clientY,
       originW: s.width,
@@ -399,11 +456,16 @@ export class WindowManager {
       edge,
     };
     document.body.classList.add('conc-resizing');
+    document.body.dataset.resizeEdge = edge;
     ev.preventDefault();
-    (ev.currentTarget as HTMLElement).setPointerCapture?.(ev.pointerId);
+    try {
+      captureEl?.setPointerCapture?.(ev.pointerId);
+    } catch {
+      /* noop */
+    }
   }
 
-  setDockReserved(px: number): void {
-    this.dockReserved = px;
+  setDockReserved(_px: number): void {
+    // `.conc-desk` exclut déjà le dock via sa hauteur CSS.
   }
 }

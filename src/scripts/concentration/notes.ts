@@ -15,7 +15,8 @@ export function newNote(title = 'Note sans titre'): Note {
 export function loadNotes(): Note[] {
   const data = readJSON<Note[]>(KEYS.notes, []);
   if (!Array.isArray(data) || !data.length) return [newNote('Première page')];
-  return data.filter((n) => n && typeof n.id === 'string');
+  const valid = data.filter((n) => n && typeof n.id === 'string');
+  return valid.length ? valid : [newNote('Première page')];
 }
 
 export function saveNotes(notes: Note[]): void {

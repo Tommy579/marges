@@ -1,10 +1,33 @@
 /** Contrôleur de l'application Tâches. */
 import { addTask, clearDone, filterTasks, loadTasks, progress, removeTask, saveTasks, toggleTask, type Task, type TaskFilter } from './tasks';
-import { setTasksDone } from './stats';
+import { adjustTasksDone } from './stats';
 import { el, on } from './store';
 
 export interface TasksApi {
   snapshot(): { total: number; done: number };
+}
+
+const EMPTY_MSG: Record<TaskFilter, string> = {
+  all: 'Rien en vue. Une seule chose à la fois suffit.',
+  active: 'Aucune tâche en cours.',
+  done: 'Aucune tâche terminée pour le moment.',
+};
+
+function createCloseIcon(): SVGSVGElement {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', '0 0 12 12');
+  svg.setAttribute('width', '12');
+  svg.setAttribute('height', '12');
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', 'currentColor');
+  svg.setAttribute('stroke-width', '1.4');
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS(ns, 'path');
+  path.setAttribute('d', 'M3 3l6 6M9 3l-6 6');
+  svg.appendChild(path);
+  return svg;
 }
 
 export function initTasks(): TasksApi {
@@ -21,12 +44,19 @@ export function initTasks(): TasksApi {
   const bar = el<HTMLElement>('[data-task-progress]', root);
   const form = el<HTMLFormElement>('[data-task-form]', root);
   const input = el<HTMLInputElement>('[data-task-input]', root);
+  const clearBtn = el<HTMLButtonElement>('[data-task-clear]', root);
 
-  function commit(): void {
+  function commit(doneDelta = 0): void {
     saveTasks(tasks);
-    const snap = { total: tasks.length, done: tasks.filter((t) => t.done).length };
-    setTasksDone(snap.done);
+    if (doneDelta !== 0) adjustTasksDone(doneDelta);
     document.dispatchEvent(new CustomEvent('conc:stats'));
+  }
+
+  function handleToggle(task: Task): void {
+    const delta = task.done ? -1 : 1;
+    tasks = toggleTask(tasks, task.id);
+    commit(delta);
+    render();
   }
 
   function render(): void {
@@ -45,31 +75,23 @@ export function initTasks(): TasksApi {
       cb.className = 'conc-task__check';
       cb.checked = task.done;
       cb.setAttribute('aria-label', `Marquer « ${task.text} » comme ${task.done ? 'à faire' : 'terminée'}`);
-      cb.addEventListener('change', () => {
-        tasks = toggleTask(tasks, task.id);
-        commit();
-        render();
-      });
+      cb.addEventListener('change', () => handleToggle(task));
 
       const span = document.createElement('span');
       span.className = 'conc-task__text';
       span.textContent = task.text;
       span.title = task.text;
-      span.addEventListener('click', () => {
-        tasks = toggleTask(tasks, task.id);
-        commit();
-        render();
-      });
+      span.addEventListener('click', () => handleToggle(task));
 
       const del = document.createElement('button');
       del.type = 'button';
       del.className = 'conc-task__del';
-      del.textContent = '✕';
       del.title = 'Supprimer la tâche';
       del.setAttribute('aria-label', `Supprimer « ${task.text} »`);
+      del.appendChild(createCloseIcon());
       del.addEventListener('click', () => {
         tasks = removeTask(tasks, task.id);
-        commit();
+        commit(0);
         render();
       });
 
@@ -80,9 +102,13 @@ export function initTasks(): TasksApi {
 
     const total = tasks.length;
     const done = tasks.filter((t) => t.done).length;
-    if (empty) empty.hidden = visible.length > 0;
+    if (empty) {
+      empty.hidden = visible.length > 0;
+      empty.textContent = EMPTY_MSG[filter];
+    }
     if (count) count.textContent = total === 0 ? 'Aucune tâche' : `${done} / ${total} terminée${done > 1 ? 's' : ''}`;
     if (bar) bar.style.width = `${progress(tasks)}%`;
+    if (clearBtn) clearBtn.disabled = done === 0;
     root.querySelectorAll<HTMLButtonElement>('[data-task-filter]').forEach((b) => {
       b.setAttribute('aria-pressed', b.dataset.taskFilter === filter ? 'true' : 'false');
     });
@@ -95,7 +121,7 @@ export function initTasks(): TasksApi {
     tasks = addTask(tasks, input.value);
     if (tasks.length !== before) {
       input.value = '';
-      commit();
+      commit(0);
       render();
     }
   });
@@ -107,10 +133,13 @@ export function initTasks(): TasksApi {
     });
   });
 
-  on(el('[data-task-clear]', root), 'click', () => {
+  on(clearBtn, 'click', () => {
+    const before = tasks.length;
     tasks = clearDone(tasks);
-    commit();
-    render();
+    if (tasks.length !== before) {
+      commit(0);
+      render();
+    }
   });
 
   render();

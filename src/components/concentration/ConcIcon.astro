@@ -1,0 +1,47 @@
+---
+/**
+ * Jeu d'icônes SVG dédié au mode Concentration.
+ * Trait uniforme (1.65, 24x24, arrondi), remplace les glyphes Unicode du dock et des fenêtres.
+ */
+export type ConcIconName = 'timer' | 'audio' | 'scenes' | 'tasks' | 'notes' | 'breath' | 'stats';
+
+interface Props {
+  name: ConcIconName;
+  size?: number;
+  class?: string;
+}
+
+const { name, size = 20, class: className } = Astro.props;
+
+const paths: Record<ConcIconName, string> = {
+  timer:
+    '<circle cx="12" cy="13" r="7.5"/><path d="M9.5 2.5h5M12 2.5v3M12 13l3-2.5"/><circle cx="12" cy="13" r="0.8" fill="currentColor" stroke="none"/>',
+  audio:
+    '<path d="M6 4v16M12 4v16M18 4v16M4 9h4M10 15h4M16 11h4"/>',
+  scenes:
+    '<rect x="3" y="4.5" width="18" height="15" rx="2.5"/><path d="M3.5 16l5-4.5 4 3.5 3-2.5 5 4"/><circle cx="16.5" cy="8.5" r="1.3"/>',
+  tasks:
+    '<path d="M4.5 8l2 2 3.5-3.5M12.5 8.5h7M4.5 15.5l2 2 3.5-3.5M12.5 16h7"/>',
+  notes:
+    '<path d="M6 3.5h8.5L18.5 7.5V20a1.5 1.5 0 0 1-1.5 1.5H6A1.5 1.5 0 0 1 4.5 20V5A1.5 1.5 0 0 1 6 3.5Z"/><path d="M14 3.5v4.5h4.5M8 11.5h7M8 15h5"/>',
+  breath:
+    '<circle cx="12" cy="12" r="8.5" stroke-dasharray="3.5 3.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1" fill="currentColor" stroke="none"/>',
+  stats:
+    '<path d="M3.5 19.5h17"/><rect x="5.5" y="12.5" width="3" height="7" rx="1"/><rect x="10.5" y="8.5" width="3" height="11" rx="1"/><rect x="15.5" y="5" width="3" height="14.5" rx="1"/>',
+};
+---
+
+<svg
+  class={className}
+  width={size}
+  height={size}
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="1.65"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+  aria-hidden="true"
+  focusable="false"
+  set:html={paths[name]}
+/>

@@ -573,9 +573,11 @@ class AudioEngine {
     if (!ctx || !this.master || this.live.has(id)) return;
     const def = TRACKS.find((t) => t.id === id);
     if (!def) return;
-    if (this.volumes[id] <= 0) this.volumes[id] = Math.round((def.trim > 0.8 ? 55 : 38));
+    if (this.volumes[id] <= 0) this.volumes[id] = Math.round(def.trim > 0.8 ? 55 : 38);
     const gain = ctx.createGain();
-    gain.gain.value = this.gainFor(id);
+    const now = ctx.currentTime;
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.setTargetAtTime(this.gainFor(id), now, 0.05);
     gain.connect(this.master);
     const stop = this.build(id, gain);
     this.live.set(id, { gain, stop });
@@ -585,13 +587,32 @@ class AudioEngine {
   stopTrack(id: TrackId): void {
     const entry = this.live.get(id);
     if (!entry) return;
-    entry.stop();
-    try {
-      entry.gain.disconnect();
-    } catch {
-      /* noop */
-    }
     this.live.delete(id);
+    const ctx = this.ctx;
+    if (ctx) {
+      try {
+        const now = ctx.currentTime;
+        entry.gain.gain.cancelScheduledValues(now);
+        entry.gain.gain.setTargetAtTime(0.0001, now, 0.025);
+      } catch {
+        /* noop */
+      }
+      window.setTimeout(() => {
+        entry.stop();
+        try {
+          entry.gain.disconnect();
+        } catch {
+          /* noop */
+        }
+      }, 80);
+    } else {
+      entry.stop();
+      try {
+        entry.gain.disconnect();
+      } catch {
+        /* noop */
+      }
+    }
     this.persist();
   }
 
@@ -610,22 +631,28 @@ class AudioEngine {
     this.persist();
   }
 
-  applyPreset(volumes: Partial<Record<TrackId, number>>): void {
+  async applyPreset(volumes: Partial<Record<TrackId, number>>): Promise<void> {
+    const starts: Promise<void>[] = [];
     for (const t of TRACKS) {
       const target = volumes[t.id] ?? 0;
       this.volumes[t.id] = target;
       if (target > 0) {
-        if (!this.live.has(t.id)) void this.startTrack(t.id);
+        if (!this.live.has(t.id)) starts.push(this.startTrack(t.id));
         else this.setVolume(t.id, target);
       } else if (this.live.has(t.id)) {
         this.stopTrack(t.id);
       }
     }
+    if (starts.length) await Promise.all(starts);
     this.persist();
   }
 
-  stopAll(): void {
+  stopAll(zeroVolumes = false): void {
     for (const id of Array.from(this.live.keys())) this.stopTrack(id);
+    if (zeroVolumes) {
+      for (const t of TRACKS) this.volumes[t.id] = 0;
+      this.persist();
+    }
   }
 
   /** Signal doux de fin de session (accord en sinus, sans agressivité). */

@@ -1,13 +1,15 @@
 ---
+import ConcIcon, { type ConcIconName } from './ConcIcon.astro';
+
 /**
  * Fenêtre flottante style macOS.
  * Le gestionnaire JS (src/scripts/concentration/windows.ts) applique transform/size.
  */
 interface Props {
-  id: string;
+  id: ConcIconName;
   title: string;
   subtitle?: string;
-  icon?: string;
+  icon?: ConcIconName;
   x?: number;
   y?: number;
   width?: number;
@@ -21,7 +23,7 @@ const {
   id,
   title,
   subtitle,
-  icon = '●',
+  icon = id,
   x = 40,
   y = 60,
   width = 380,
@@ -70,7 +72,9 @@ const {
       ><span aria-hidden="true"></span></button>
     </div>
     <div class="conc-win__title">
-      <span class="conc-win__icon" aria-hidden="true">{icon}</span>
+      <span class="conc-win__icon" aria-hidden="true">
+        <ConcIcon name={icon} size={14} class="conc-win__svg" />
+      </span>
       <span class="conc-win__name" id={`win-title-${id}`}>{title}</span>
       {subtitle && <span class="conc-win__sub">{subtitle}</span>}
     </div>

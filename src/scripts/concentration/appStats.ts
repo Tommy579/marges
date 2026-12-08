@@ -2,6 +2,7 @@
 import { allDays, quoteOfDay, today, weekTotal } from './stats';
 import { el, formatDuration, on } from './store';
 import { themeColorAlpha } from './themeColors';
+import { THEME_CHANGE_EVENT } from '../../utils/theme';
 
 export function initStats(): { refresh(): void } {
   const root = el<HTMLElement>('[data-stats]');
@@ -35,7 +36,7 @@ export function initStats(): { refresh(): void } {
     if (!days.length) {
       ctx.fillStyle = themeColorAlpha('--c-muted', 0.5);
       ctx.font = '10px ui-monospace, monospace';
-      ctx.fillText('aucune donnée', pad, cssH / 2);
+      ctx.fillText('aucune donnée', pad, cssH / 2 + 3);
       return;
     }
 
@@ -67,6 +68,11 @@ export function initStats(): { refresh(): void } {
   if (quoteAuthor) quoteAuthor.textContent = q.author;
 
   on(window, 'resize', drawSpark);
+  if (spark?.parentElement && typeof ResizeObserver !== 'undefined') {
+    new ResizeObserver(() => drawSpark()).observe(spark.parentElement);
+  }
+  window.addEventListener(THEME_CHANGE_EVENT, () => window.requestAnimationFrame(drawSpark));
+  window.matchMedia?.('(prefers-color-scheme: dark)').addEventListener('change', () => window.requestAnimationFrame(drawSpark));
   document.addEventListener('conc:stats', refresh);
   document.addEventListener('conc:timer-complete', refresh);
   document.addEventListener('conc:focus', () => window.setTimeout(drawSpark, 60));

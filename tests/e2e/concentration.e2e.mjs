@@ -1035,7 +1035,22 @@ async function testExtras(browser) {
     await page.locator('[data-act="zen"]').click();
     // on éloigne la souris de la zone de survol de la barre supérieure
     await page.mouse.move(1200, 640);
-    await page.waitForTimeout(400);
+    await page.waitForFunction(
+      () => {
+        const exitBtn = document.querySelector('[data-act="zen-exit"]');
+        const top = document.querySelector('.conc-top');
+        const dock = document.querySelector('.conc-dock');
+        if (!exitBtn || !top || !dock) return false;
+        return (
+          document.body.classList.contains('is-zen') &&
+          Number(getComputedStyle(exitBtn).opacity) > 0.9 &&
+          Number(getComputedStyle(top).opacity) < 0.2 &&
+          Number(getComputedStyle(dock).opacity) < 0.2
+        );
+      },
+      null,
+      { timeout: 8000 },
+    );
     assert(await page.evaluate(() => document.body.classList.contains('is-zen')), 'Zen non activé');
 
     const exit = page.locator('[data-act="zen-exit"]');
@@ -1130,7 +1145,7 @@ async function testExtras(browser) {
       return {
         bg: cs.backgroundImage,
         blur: cs.backdropFilter,
-        shadowParts: cs.boxShadow.split('),').length,
+        shadowParts: (cs.boxShadow.match(/\brgba?\(/g) || []).length,
         rim: getComputedStyle(w, '::before').height,
         focusedBg: fcs ? fcs.backgroundImage : '',
         focusedShadow: fcs ? fcs.boxShadow : '',

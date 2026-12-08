@@ -1,10 +1,11 @@
 /** Contrôleur de l'application Timer (Pomodoro 20/5). */
 import { audio } from './audio';
-import { loadTimer, phaseDuration, saveTimer, type Phase, type TimerState } from './timer';
+import { CONFIG_BOUNDS, loadTimer, phaseDuration, saveTimer, type Phase, type TimerState } from './timer';
 import { addCycle, addFocusSeconds, today } from './stats';
-import { el, formatDuration, on } from './store';
+import { clamp, el, formatDuration, on } from './store';
 
 const RING_LEN = 339.292;
+const BASE_TITLE = 'Concentration — Marges';
 
 export interface TimerApi {
   toggle(): void;
@@ -20,6 +21,7 @@ export function initTimer(): TimerApi {
     return { toggle: () => {}, isRunning: () => false, state: () => state, refreshStats: () => {} };
   }
   const root: HTMLElement = found;
+  const winNode = root.closest<HTMLElement>('[data-window="timer"]');
 
   const timeOut = el<HTMLOutputElement>('[data-timer-time]', root);
   const stateOut = el<HTMLElement>('[data-timer-state]', root);
@@ -27,37 +29,58 @@ export function initTimer(): TimerApi {
   const cyclesOut = el<HTMLElement>('[data-timer-cycles]', root);
   const todayOut = el<HTMLElement>('[data-timer-today]', root);
   const toggleBtn = el<HTMLButtonElement>('[data-timer-toggle]', root);
-  const presetWrap = el<HTMLElement>('[data-timer]');
   const cfgInputs = new Map<string, HTMLInputElement>();
   root.querySelectorAll<HTMLInputElement>('[data-cfg]').forEach((i) => {
     const k = i.dataset.cfg;
     if (k) cfgInputs.set(k, i);
   });
 
-  let raf = 0;
-  let lastTs = 0;
+  let intervalId = 0;
+  let endAt = 0;
+  let lastTickMs = 0;
   let tickAccum = 0;
 
+  function flushFocusSeconds(): void {
+    if (tickAccum >= 1 && state.phase === 'focus') {
+      addFocusSeconds(tickAccum);
+      tickAccum = 0;
+      if (todayOut) todayOut.textContent = formatDuration(today().focusSeconds);
+      document.dispatchEvent(new CustomEvent('conc:stats'));
+    }
+  }
+
   function applyConfigToInputs(): void {
-    cfgInputs.get('focus')!.value = String(state.config.focus);
-    cfgInputs.get('break')!.value = String(state.config.break);
-    cfgInputs.get('longbreak')!.value = String(state.config.longbreak);
+    const f = cfgInputs.get('focus');
+    const b = cfgInputs.get('break');
+    const l = cfgInputs.get('longbreak');
+    if (f) f.value = String(state.config.focus);
+    if (b) b.value = String(state.config.break);
+    if (l) l.value = String(state.config.longbreak);
+  }
+
+  function syncPresets(): void {
+    root.querySelectorAll<HTMLButtonElement>('[data-preset]').forEach((btn) => {
+      const parts = (btn.dataset.preset ?? '').split(',').map((n) => parseInt(n, 10));
+      const match =
+        parts[0] === state.config.focus &&
+        parts[1] === state.config.break &&
+        (parts[2] === undefined || parts[2] === state.config.longbreak);
+      btn.classList.toggle('is-active', match);
+      btn.setAttribute('aria-pressed', match ? 'true' : 'false');
+    });
   }
 
   function render(): void {
     const total = phaseDuration(state, state.phase);
     const remain = Math.max(0, state.remaining);
-    const mm = String(Math.floor(remain / 60)).padStart(2, '0');
-    const ss = String(Math.floor(remain % 60)).padStart(2, '0');
+    const ceilRemain = Math.ceil(remain);
+    const mm = String(Math.floor(ceilRemain / 60)).padStart(2, '0');
+    const ss = String(ceilRemain % 60).padStart(2, '0');
+    const phaseLabel = state.phase === 'focus' ? 'Concentration' : state.phase === 'break' ? 'Pause' : 'Pause longue';
+
     if (timeOut) timeOut.textContent = `${mm}:${ss}`;
     if (stateOut) {
-      stateOut.textContent = state.running
-        ? state.phase === 'focus'
-          ? 'concentration'
-          : state.phase === 'break'
-            ? 'pause'
-            : 'pause longue'
-        : 'prêt';
+      stateOut.textContent = state.running ? phaseLabel.toLowerCase() : 'prêt';
     }
     if (ring) {
       const pct = total > 0 ? remain / total : 0;
@@ -66,49 +89,54 @@ export function initTimer(): TimerApi {
     }
     root.classList.toggle('is-running', state.running);
     root.dataset.phase = state.phase;
-    if (toggleBtn) toggleBtn.textContent = state.running ? 'Pause' : state.remaining < phaseDuration(state, state.phase) ? 'Reprendre' : 'Démarrer';
+    if (winNode) {
+      winNode.dataset.tone = state.phase === 'focus' ? 'focus' : 'break';
+    }
+    if (toggleBtn) {
+      toggleBtn.textContent = state.running
+        ? 'Pause'
+        : state.remaining < total - 0.5
+          ? 'Reprendre'
+          : 'Démarrer';
+    }
     if (cyclesOut) cyclesOut.textContent = String(state.cycles);
     if (todayOut) todayOut.textContent = formatDuration(today().focusSeconds);
     root.querySelectorAll<HTMLButtonElement>('[data-timer-phase]').forEach((b) => {
       b.setAttribute('aria-selected', b.dataset.timerPhase === state.phase ? 'true' : 'false');
     });
-    // synchronise la pilule dans la barre du haut
     const topPhase = el<HTMLElement>('[data-top-phase]');
     if (topPhase) {
-      topPhase.textContent = state.running
-        ? `${state.phase === 'focus' ? 'Concentration' : 'Pause'} ${mm}:${ss}`
-        : 'Session';
+      topPhase.textContent = state.running ? `${phaseLabel} ${mm}:${ss}` : 'Session';
     }
+    document.title = state.running ? `${mm}:${ss} · ${phaseLabel} — Marges` : BASE_TITLE;
     document.documentElement.dataset.concPhase = state.phase;
+    syncPresets();
   }
 
-  function loop(ts: number): void {
+  function step(): void {
     if (!state.running) return;
-    const dt = (ts - lastTs) / 1000;
-    lastTs = ts;
-    state.remaining -= dt;
+    const now = Date.now();
+    const dt = Math.max(0, (now - lastTickMs) / 1000);
+    lastTickMs = now;
+    state.remaining = Math.max(0, (endAt - now) / 1000);
+
     if (state.phase === 'focus') {
       tickAccum += dt;
       if (tickAccum >= 5) {
-        addFocusSeconds(tickAccum);
-        tickAccum = 0;
-        if (todayOut) todayOut.textContent = formatDuration(today().focusSeconds);
-        document.dispatchEvent(new CustomEvent('conc:stats'));
+        flushFocusSeconds();
+        saveTimer(state);
       }
     }
+
     if (state.remaining <= 0) {
       complete();
       return;
     }
     render();
-    raf = requestAnimationFrame(loop);
   }
 
   function complete(): void {
-    if (tickAccum > 0 && state.phase === 'focus') {
-      addFocusSeconds(tickAccum);
-      tickAccum = 0;
-    }
+    flushFocusSeconds();
     const wasFocus = state.phase === 'focus';
     if (wasFocus) {
       state.cycles += 1;
@@ -125,7 +153,8 @@ export function initTimer(): TimerApi {
     state.phase = nextPhase;
     state.remaining = phaseDuration(state, nextPhase);
     state.running = false;
-    cancelAnimationFrame(raf);
+    window.clearInterval(intervalId);
+    intervalId = 0;
     saveTimer(state);
     render();
     document.dispatchEvent(new CustomEvent('conc:stats'));
@@ -133,8 +162,16 @@ export function initTimer(): TimerApi {
   }
 
   function stop(): void {
+    if (state.running) {
+      const now = Date.now();
+      const dt = Math.max(0, (now - lastTickMs) / 1000);
+      state.remaining = Math.max(0, (endAt - now) / 1000);
+      if (state.phase === 'focus') tickAccum += dt;
+    }
     state.running = false;
-    cancelAnimationFrame(raf);
+    window.clearInterval(intervalId);
+    intervalId = 0;
+    flushFocusSeconds();
     saveTimer(state);
     render();
   }
@@ -143,9 +180,10 @@ export function initTimer(): TimerApi {
     if (state.running) return;
     void audio.ensureContext();
     state.running = true;
-    lastTs = performance.now();
-    tickAccum = 0;
-    raf = requestAnimationFrame(loop);
+    lastTickMs = Date.now();
+    endAt = lastTickMs + state.remaining * 1000;
+    window.clearInterval(intervalId);
+    intervalId = window.setInterval(step, 250);
     render();
   }
 
@@ -156,19 +194,23 @@ export function initTimer(): TimerApi {
 
   function reset(): void {
     state.running = false;
-    cancelAnimationFrame(raf);
+    window.clearInterval(intervalId);
+    intervalId = 0;
+    flushFocusSeconds();
     state.remaining = phaseDuration(state, state.phase);
     saveTimer(state);
     render();
   }
 
   function skip(): void {
-    cancelAnimationFrame(raf);
-    state.running = false;
-    if (tickAccum > 0 && state.phase === 'focus') {
-      addFocusSeconds(tickAccum);
-      tickAccum = 0;
+    window.clearInterval(intervalId);
+    intervalId = 0;
+    if (state.running) {
+      const now = Date.now();
+      if (state.phase === 'focus') tickAccum += Math.max(0, (now - lastTickMs) / 1000);
     }
+    state.running = false;
+    flushFocusSeconds();
     if (state.phase === 'focus') {
       const isLong = state.cycles % Math.max(1, state.config.cyclesBeforeLong) === 0 && state.cycles > 0;
       state.phase = isLong ? 'longbreak' : 'break';
@@ -181,8 +223,13 @@ export function initTimer(): TimerApi {
   }
 
   function setPhase(phase: Phase): void {
-    cancelAnimationFrame(raf);
+    window.clearInterval(intervalId);
+    intervalId = 0;
+    if (state.running && state.phase === 'focus') {
+      tickAccum += Math.max(0, (Date.now() - lastTickMs) / 1000);
+    }
     state.running = false;
+    flushFocusSeconds();
     state.phase = phase;
     state.remaining = phaseDuration(state, phase);
     saveTimer(state);
@@ -202,16 +249,17 @@ export function initTimer(): TimerApi {
     });
   });
 
-  presetWrap?.querySelectorAll<HTMLButtonElement>('[data-preset]').forEach((btn) => {
+  root.querySelectorAll<HTMLButtonElement>('[data-preset]').forEach((btn) => {
     on(btn, 'click', () => {
       const parts = (btn.dataset.preset ?? '').split(',').map((n) => parseInt(n, 10));
       if (parts.length < 2 || parts.some((n) => !Number.isFinite(n))) return;
-      state.config.focus = Math.max(1, parts[0]);
-      state.config.break = Math.max(1, parts[1]);
-      if (parts[2]) state.config.longbreak = Math.max(1, parts[2]);
+      state.config.focus = clamp(parts[0], CONFIG_BOUNDS.focus.min, CONFIG_BOUNDS.focus.max);
+      state.config.break = clamp(parts[1], CONFIG_BOUNDS.break.min, CONFIG_BOUNDS.break.max);
+      if (parts[2]) state.config.longbreak = clamp(parts[2], CONFIG_BOUNDS.longbreak.min, CONFIG_BOUNDS.longbreak.max);
       applyConfigToInputs();
       state.running = false;
-      cancelAnimationFrame(raf);
+      window.clearInterval(intervalId);
+      intervalId = 0;
       state.remaining = phaseDuration(state, state.phase);
       saveTimer(state);
       render();
@@ -220,7 +268,13 @@ export function initTimer(): TimerApi {
 
   cfgInputs.forEach((input, key) => {
     on(input, 'change', () => {
-      const v = Math.max(1, Math.min(180, parseInt(input.value || '0', 10) || 1));
+      const bounds =
+        key === 'focus'
+          ? CONFIG_BOUNDS.focus
+          : key === 'break'
+            ? CONFIG_BOUNDS.break
+            : CONFIG_BOUNDS.longbreak;
+      const v = clamp(parseInt(input.value || '0', 10) || 1, bounds.min, bounds.max);
       input.value = String(v);
       if (key === 'focus') state.config.focus = v;
       else if (key === 'break') state.config.break = v;
@@ -231,6 +285,21 @@ export function initTimer(): TimerApi {
       saveTimer(state);
       render();
     });
+  });
+
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && state.running) step();
+  });
+
+  document.addEventListener('conc:pagehide', () => {
+    if (state.running) {
+      const now = Date.now();
+      state.remaining = Math.max(0, (endAt - now) / 1000);
+      if (state.phase === 'focus') tickAccum += Math.max(0, (now - lastTickMs) / 1000);
+      lastTickMs = now;
+    }
+    flushFocusSeconds();
+    saveTimer(state);
   });
 
   applyConfigToInputs();

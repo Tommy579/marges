@@ -109,10 +109,11 @@ export class SceneRenderer {
     const loop = (now: number) => {
       const dt = Math.min(64, now - this.last) / 1000;
       this.last = now;
-      this.t += dt;
+      const stepDt = this.reduced ? dt * 0.25 : dt;
+      this.t += stepDt;
       if (this.draw) {
         try {
-          this.draw(this.ctx, this.width, this.height, this.t, this.reduced ? 0.25 : dt, this);
+          this.draw(this.ctx, this.width, this.height, this.t, stepDt, this);
         } catch {
           this.pause();
         }
@@ -277,7 +278,7 @@ const BUILDERS: Record<SceneId, DrawFn> = {
     ctx.fillRect(0, 0, w, h);
   },
 
-  fire(ctx, w, h, t, _dt, r) {
+  fire(ctx, w, h, t, dt, r) {
     const g = ctx.createLinearGradient(0, 0, 0, h);
     g.addColorStop(0, '#0c0503');
     g.addColorStop(0.5, '#190a05');
@@ -298,7 +299,7 @@ const BUILDERS: Record<SceneId, DrawFn> = {
     ctx.globalCompositeOperation = 'lighter';
     const bands = r.getParticles();
     for (const p of bands) {
-      p.life = (p.life ?? 0) + 0.016;
+      p.life = (p.life ?? 0) + dt;
       const max = p.maxLife ?? 2;
       if ((p.life ?? 0) > max) {
         p.life = 0;
@@ -311,8 +312,8 @@ const BUILDERS: Record<SceneId, DrawFn> = {
       const k = (p.life ?? 0) / max;
       const alpha = (1 - k) * 0.32;
       const size = p.r * (1 + k * 1.9);
-      p.x += Math.sin(t * 3 + p.y * 0.012) * 26 * 0.016;
-      p.y += p.vy * 0.016;
+      p.x += Math.sin(t * 3 + p.y * 0.012) * 26 * dt;
+      p.y += p.vy * dt;
       const rg = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, size);
       rg.addColorStop(0, `hsla(${p.hue ?? 28},100%,${62 - k * 22}%,${alpha})`);
       rg.addColorStop(1, 'hsla(20,100%,40%,0)');
@@ -324,7 +325,7 @@ const BUILDERS: Record<SceneId, DrawFn> = {
     ctx.globalCompositeOperation = 'source-over';
   },
 
-  desk(ctx, w, h, t, _dt, r) {
+  desk(ctx, w, h, t, dt, r) {
     const g = ctx.createLinearGradient(0, 0, w * 0.4, h);
     g.addColorStop(0, '#1d1610');
     g.addColorStop(0.6, '#150f0b');
@@ -371,8 +372,8 @@ const BUILDERS: Record<SceneId, DrawFn> = {
     // poussière en suspension
     const motes = r.getParticles();
     for (const p of motes) {
-      p.x += p.vx * 0.016;
-      p.y += p.vy * 0.016;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
       if (p.y < -10) p.y = h + 10;
       if (p.x < -10) p.x = w + 10;
       if (p.x > w + 10) p.x = -10;
@@ -389,7 +390,7 @@ const BUILDERS: Record<SceneId, DrawFn> = {
     ctx.fillRect(0, 0, w, h);
   },
 
-  forest(ctx, w, h, t, _dt, r) {
+  forest(ctx, w, h, t, dt, r) {
     const g = ctx.createLinearGradient(0, 0, 0, h);
     g.addColorStop(0, '#0d1a15');
     g.addColorStop(0.55, '#16302a');
@@ -427,7 +428,7 @@ const BUILDERS: Record<SceneId, DrawFn> = {
     // brume
     const fog = r.getParticles();
     for (const p of fog) {
-      p.x += p.vx * 0.016;
+      p.x += p.vx * dt;
       if (p.x - p.r > w) {
         p.x = -p.r;
         p.y = Math.random() * h;
@@ -509,7 +510,7 @@ const BUILDERS: Record<SceneId, DrawFn> = {
     ctx.fillRect(0, 0, w, h);
   },
 
-  cosmos(ctx, w, h, t, _dt, r) {
+  cosmos(ctx, w, h, t, dt, r) {
     ctx.fillStyle = '#04050c';
     ctx.fillRect(0, 0, w, h);
 
@@ -538,7 +539,7 @@ const BUILDERS: Record<SceneId, DrawFn> = {
         ctx.arc(s.x, s.y, s.r * 3.4, 0, Math.PI * 2);
         ctx.fill();
       }
-      s.y += 1.2 * 0.016;
+      s.y += 1.2 * dt;
       if (s.y > h) s.y = 0;
     }
 
