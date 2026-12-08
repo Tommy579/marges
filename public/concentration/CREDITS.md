@@ -21,8 +21,8 @@ Tous les fichiers audio, vidéo et photographiques utilisés dans `/concentratio
   Source : https://mixkit.co/free-stock-video/window-on-a-rainy-day-2846/
 - **`fire.mp4` / `fire.webp`** (1920×1080, 60 fps) : *Wood burning in a fireplace* (#1242) — Licence gratuite Mixkit (`Mixkit Stock Video Free License`)
   Source : https://mixkit.co/free-stock-video/wood-burning-in-a-fireplace-1242/
-- **`ocean.mp4` / `ocean.webp`** (1920×1080, 60 fps) : *Sea waves and shore, view from pier in Zelenogradsk* par Alexander Grebenkov — CC BY 3.0
-  Source : https://commons.wikimedia.org/wiki/File:Sea_waves_and_shore,_view_from_pier_in_Zelenogradsk.webm
+- **`ocean.mp4` / `ocean.webp`** (3840×2160, 60 fps natif) : *Blick auf See 4K UHD 60FPS 21052019* par PantheraLeo1359531 — CC BY-SA 4.0
+  Source : https://commons.wikimedia.org/wiki/File:Blick_auf_See_4K_UHD_60FPS_21052019.webm
 - **`cosmos.mp4` / `cosmos.webp`** (1920×1080, 60 fps) : *Many stars in the night sky* (#4124) — Licence gratuite Mixkit (`Mixkit Stock Video Free License`)
   Source : https://mixkit.co/free-stock-video/many-stars-in-the-night-sky-4124/
 - **`desk.webp`** (1920×1280) : *LOC Main Reading Room Highsmith* par Carol M. Highsmith (Library of Congress) — Domaine public (`Public domain`)
