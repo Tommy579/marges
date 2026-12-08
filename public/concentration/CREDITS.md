@@ -1,6 +1,6 @@
 # Crédits des médias — Mode Concentration (Marges)
 
-Tous les fichiers audio, vidéo et photographiques utilisés dans `/concentration` proviennent de Wikimedia Commons sous licences libres ou du domaine public, sans filigrane.
+Tous les fichiers audio, vidéo et photographiques utilisés dans `/concentration` proviennent de sources libres de droits sans filigrane (Wikimedia Commons et Mixkit).
 
 ## Pistes audio (`public/concentration/audio/`)
 
@@ -17,15 +17,15 @@ Tous les fichiers audio, vidéo et photographiques utilisés dans `/concentratio
 
 ## Arrière-plans (`public/concentration/scenes/`)
 
-- **`rain.mp4` / `rain.webp`** : *Raindrops against the window in the night city, Las Palmas* par slavikfi (Vjatseslav Robtsenkov) — CC0 1.0
-  Source : https://commons.wikimedia.org/wiki/File:Raindrops_against_the_window_in_the_night_city,_Las_Palmas.webm
-- **`fire.mp4` / `fire.webp`** : *Fire آتش 07* par Mostafameraji — CC0 1.0
-  Source : https://commons.wikimedia.org/wiki/File:Fire_%D8%A2%D8%AA%D8%B4_07.ogv
-- **`ocean.mp4` / `ocean.webp`** : *Sea waves and shore, view from pier in Zelenogradsk* par Alexander Grebenkov — CC BY 3.0
+- **`rain.mp4` / `rain.webp`** (1920×1080, 60 fps) : *Window on a rainy day* (#2846) — Licence gratuite Mixkit (`Mixkit Stock Video Free License`)
+  Source : https://mixkit.co/free-stock-video/window-on-a-rainy-day-2846/
+- **`fire.mp4` / `fire.webp`** (1920×1080, 60 fps) : *Wood burning in a fireplace* (#1242) — Licence gratuite Mixkit (`Mixkit Stock Video Free License`)
+  Source : https://mixkit.co/free-stock-video/wood-burning-in-a-fireplace-1242/
+- **`ocean.mp4` / `ocean.webp`** (1920×1080, 60 fps) : *Sea waves and shore, view from pier in Zelenogradsk* par Alexander Grebenkov — CC BY 3.0
   Source : https://commons.wikimedia.org/wiki/File:Sea_waves_and_shore,_view_from_pier_in_Zelenogradsk.webm
-- **`cosmos.mp4` / `cosmos.webp`** : *Milky Way over a Joshua tree (30865856965)* par Joshua Tree National Park — Domaine public (`Public domain`)
-  Source : https://commons.wikimedia.org/wiki/File:Milky_Way_over_a_Joshua_tree_(30865856965).webm
-- **`desk.webp`** : *LOC Main Reading Room Highsmith* par Carol M. Highsmith (Library of Congress) — Domaine public (`Public domain`)
+- **`cosmos.mp4` / `cosmos.webp`** (1920×1080, 60 fps) : *Many stars in the night sky* (#4124) — Licence gratuite Mixkit (`Mixkit Stock Video Free License`)
+  Source : https://mixkit.co/free-stock-video/many-stars-in-the-night-sky-4124/
+- **`desk.webp`** (1920×1280) : *LOC Main Reading Room Highsmith* par Carol M. Highsmith (Library of Congress) — Domaine public (`Public domain`)
   Source : https://commons.wikimedia.org/wiki/File:LOC_Main_Reading_Room_Highsmith.jpg
-- **`forest.webp`** : *Misty Morning 3 (229893247)* par Mark Howanessian — CC BY 3.0
+- **`forest.webp`** (1920×1280) : *Misty Morning 3 (229893247)* par Mark Howanessian — CC BY 3.0
   Source : https://commons.wikimedia.org/wiki/File:Misty_Morning_3_(229893247).jpeg
